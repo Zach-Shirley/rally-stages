@@ -1,0 +1,11 @@
+import './style.css';
+import { EASY } from './sim/car.ts';
+import type { CarId } from './sim/cars.ts';
+import { Driver, SKILLS } from './sim/driver.ts';
+import { Run } from './sim/run.ts';
+import { STAGES, buildStage } from './sim/stages.ts';
+import { QUALITY, View } from './render/view.ts';
+const view = new View(document.querySelector('canvas')!); let run: Run | null = null, drv: Driver | null = null;
+const api = { quality: QUALITY, view, ready: true, run: () => run, start(id: string, car: CarId, sec: number, livery = 0) { const S = STAGES.find((s) => s.id === id)!, T = buildStage(S); run = new Run(T, car, S.weather, 0.1); drv = new Driver(T, run.car, SKILLS.expert, 1, S.weather.wet); view.load(S, T); view.setCar(car, livery); for (let t = 0; t < sec * 240; t++) { run.step(drv.drive(run.car, 1 / 240), EASY); if (t > sec * 240 - 720 && t % 4 === 0) { (window as any).fxdt = 1; view.warp(run.car, 1 / 60); } } view.cut(); } };
+(window as any).__rs = api; let last = performance.now(); (window as any).hold = true;
+function loop(now: number) { const dt = Math.min(0.05, (now - last) / 1000); last = now; if (run && drv) { if (!(window as any).hold) run.advance(dt, drv.drive(run.car, dt), EASY); view.frame(run.car, (window as any).hold ? 0 : dt, dt); } requestAnimationFrame(loop); } requestAnimationFrame(loop); window.addEventListener('resize', () => view.resize());
