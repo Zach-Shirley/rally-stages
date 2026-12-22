@@ -5,7 +5,8 @@ export interface Surface {
   /** Peak grip: the most sideways or braking force per newton of load. */
   grip: number;
   /** Slip ratio and slip angle (as a tangent) where grip peaks. Loose ground needs more slip. */
-  slipX: number; slipY: number;
+  slipX: number;
+  slipY: number;
   /** How much of the peak is left when fully sliding. */
   slide: number;
   /** Share of grip lost when wet. */

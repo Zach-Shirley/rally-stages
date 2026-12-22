@@ -14,54 +14,373 @@ import { Grass, TreeView } from './trees.ts';
 
 export type CamMode = 'chase' | 'far' | 'bonnet' | 'tv' | 'free';
 export const CAMS: CamMode[] = ['chase', 'far', 'bonnet'];
-export interface Quality { shadow: number; trees: number; far: number; grass: number; scale: number; dust: number; detail: number }
+export interface Quality {
+  shadow: number;
+  trees: number;
+  far: number;
+  grass: number;
+  scale: number;
+  dust: number;
+  detail: number;
+}
 export const QUALITY: Record<'low' | 'medium' | 'high', Quality> = {
   low: { shadow: 1024, trees: 24, far: 450, grass: 0, scale: 0.62, dust: 0.4, detail: 0.6 },
   medium: { shadow: 2048, trees: 80, far: 850, grass: 30, scale: 1, dust: 0.8, detail: 0.85 },
   high: { shadow: 2048, trees: 125, far: 1250, grass: 42, scale: 1.5, dust: 1, detail: 1.2 },
 };
 export class View {
-  renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(60, 1, 0.12, 6000); car: CarView | null = null; ghost: CarView | null = null; fx: Effects | null = null; T: Terrain | null = null; stage: Stage | null = null; mode: CamMode = 'chase'; quality: Quality = QUALITY.high; shake = 1;
-  /** Free camera for photos: angle, height, distance, zoom. */ photo = { yaw: 2.6, pitch: 0.12, dist: 6.5, fov: 42 }; /** Slides the picture sideways so a panel does not cover the car. */ shift = 0;
-  private sun = new THREE.DirectionalLight('#fff', 3); private sky = new THREE.HemisphereLight('#fff', '#888', 1.4); private ground: GroundView | null = null; private trees: TreeView | null = null; private grass: Grass | null = null; private props: Props | null = null; private sea: THREE.Mesh | null = null; private dome = makeSky(); mood: Mood | null = null; private yaw = 0; private pos = new THREE.Vector3(); private look = new THREE.Vector3(); private fresh = true; private bump = 0; private tvAt = -1; private tvPos = new THREE.Vector3(); private camY = 0; private dirt = 0; private noise: THREE.DataTexture;
+  renderer: THREE.WebGLRenderer;
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(60, 1, 0.12, 6000);
+  car: CarView | null = null;
+  ghost: CarView | null = null;
+  fx: Effects | null = null;
+  T: Terrain | null = null;
+  stage: Stage | null = null;
+  mode: CamMode = 'chase';
+  quality: Quality = QUALITY.high;
+  shake = 1;
+  /** Free camera for photos: angle, height, distance, zoom. */ photo = { yaw: 2.6, pitch: 0.12, dist: 6.5, fov: 42 };
+  /** Slides the picture sideways so a panel does not cover the car. */ shift = 0;
+  private sun = new THREE.DirectionalLight('#fff', 3);
+  private sky = new THREE.HemisphereLight('#fff', '#888', 1.4);
+  private ground: GroundView | null = null;
+  private trees: TreeView | null = null;
+  private grass: Grass | null = null;
+  private props: Props | null = null;
+  private sea: THREE.Mesh | null = null;
+  private dome = makeSky();
+  mood: Mood | null = null;
+  private yaw = 0;
+  private pos = new THREE.Vector3();
+  private look = new THREE.Vector3();
+  private fresh = true;
+  private bump = 0;
+  private tvAt = -1;
+  private tvPos = new THREE.Vector3();
+  private camY = 0;
+  private dirt = 0;
+  private noise: THREE.DataTexture;
   constructor(canvas: HTMLCanvasElement) {
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })); r.toneMapping = THREE.NeutralToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false; this.scene.fog = new THREE.Fog('#fff', 1, 2); this.noise = noiseTexture(); U.uNoise.value = this.noise;
-    this.sun.castShadow = true; this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.05; const c = this.sun.shadow.camera; c.near = 1; c.far = 420; this.scene.add(this.sun, this.sun.target, this.sky, this.dome); this.setQuality(QUALITY.high);
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
+    r.toneMapping = THREE.NeutralToneMapping;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFShadowMap;
+    r.info.autoReset = false;
+    this.scene.fog = new THREE.Fog('#fff', 1, 2);
+    this.noise = noiseTexture();
+    U.uNoise.value = this.noise;
+    this.sun.castShadow = true;
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.05;
+    const c = this.sun.shadow.camera;
+    c.near = 1;
+    c.far = 420;
+    this.scene.add(this.sun, this.sun.target, this.sky, this.dome);
+    this.setQuality(QUALITY.high);
   }
-  setQuality(q: Quality) { this.quality = q; this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.scale)); this.resize(); if (this.sun.shadow.mapSize.x !== q.shadow) { this.sun.shadow.mapSize.set(q.shadow, q.shadow); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; } this.tune(); }
-  private tune() { const q = this.quality; if (this.trees) { this.trees.near = q.trees; this.trees.far = q.far; } if (this.grass) { this.grass.radius = q.grass ? 42 : 0; this.grass.mesh.visible = q.grass > 0; } if (this.ground) this.ground.detail = q.detail; if (this.fx) this.fx.amount = q.dust; }
-  resize() { const w = window.innerWidth, h = window.innerHeight; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+  setQuality(q: Quality) {
+    this.quality = q;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.scale));
+    this.resize();
+    if (this.sun.shadow.mapSize.x !== q.shadow) {
+      this.sun.shadow.mapSize.set(q.shadow, q.shadow);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    this.tune();
+  }
+  private tune() {
+    const q = this.quality;
+    if (this.trees) {
+      this.trees.near = q.trees;
+      this.trees.far = q.far;
+    }
+    if (this.grass) {
+      this.grass.radius = q.grass ? 42 : 0;
+      this.grass.mesh.visible = q.grass > 0;
+    }
+    if (this.ground) this.ground.detail = q.detail;
+    if (this.fx) this.fx.amount = q.dust;
+  }
+  resize() {
+    const w = window.innerWidth,
+      h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
   /** Builds the scenery for a stage. */
   load(S: Stage, T: Terrain) {
-    this.unload(); this.stage = S; this.T = T; const t = T.track, mid = t.sample(t.y, t.n / 2); this.mood = setMood(S.region, S.weather, mid); const P = PALETTES[S.region], M = this.mood; U.uWind.value.set(0.8 + S.weather.rain * 2 + S.weather.snow, 0.35 + S.weather.rain); this.sun.color.copy(U.uSunCol.value); this.sun.intensity = M.sun; this.sky.color.copy(U.uZenith.value).lerp(U.uHorizon.value, 0.4).lerp(M.shade, 0.42); this.sky.groundColor.set(P.ground[0]).multiplyScalar(0.55).lerp(M.shade, 0.25); this.sky.intensity = M.sky; this.renderer.toneMappingExposure = M.exposure;
-    this.ground = new GroundView(T); this.trees = new TreeView(T); this.grass = new Grass(T, this.ground.uniforms); this.props = new Props(T, S.name, S.seed); this.fx = new Effects(T, S.weather); this.scene.add(this.ground.group, this.trees.group, this.grass.mesh, this.props.group, this.fx.group); if (T.region.sea !== undefined) this.scene.add((this.sea = makeSea(T.region.sea, (t.minX + t.maxX) / 2, (t.minZ + t.maxZ) / 2))); this.tune(); const p = t.point(t.start); this.ground.update(new THREE.Vector3(p.x, p.y, p.z), false); this.cut();
+    this.unload();
+    this.stage = S;
+    this.T = T;
+    const t = T.track,
+      mid = t.sample(t.y, t.n / 2);
+    this.mood = setMood(S.region, S.weather, mid);
+    const P = PALETTES[S.region],
+      M = this.mood;
+    U.uWind.value.set(0.8 + S.weather.rain * 2 + S.weather.snow, 0.35 + S.weather.rain);
+    this.sun.color.copy(U.uSunCol.value);
+    this.sun.intensity = M.sun;
+    this.sky.color.copy(U.uZenith.value).lerp(U.uHorizon.value, 0.4).lerp(M.shade, 0.42);
+    this.sky.groundColor.set(P.ground[0]).multiplyScalar(0.55).lerp(M.shade, 0.25);
+    this.sky.intensity = M.sky;
+    this.renderer.toneMappingExposure = M.exposure;
+    this.ground = new GroundView(T);
+    this.trees = new TreeView(T);
+    this.grass = new Grass(T, this.ground.uniforms);
+    this.props = new Props(T, S.name, S.seed);
+    this.fx = new Effects(T, S.weather);
+    this.scene.add(this.ground.group, this.trees.group, this.grass.mesh, this.props.group, this.fx.group);
+    if (T.region.sea !== undefined)
+      this.scene.add((this.sea = makeSea(T.region.sea, (t.minX + t.maxX) / 2, (t.minZ + t.maxZ) / 2)));
+    this.tune();
+    const p = t.point(t.start);
+    this.ground.update(new THREE.Vector3(p.x, p.y, p.z), false);
+    this.cut();
   }
-  unload() { for (const q of [this.ground, this.trees, this.grass, this.props, this.fx, this.car, this.ghost]) q?.dispose(); if (this.ground) this.scene.remove(this.ground.group, this.trees!.group, this.grass!.mesh, this.props!.group, this.fx!.group); if (this.sea) { this.scene.remove(this.sea); this.sea.geometry.dispose(); (this.sea.material as THREE.Material).dispose(); this.sea = null; } if (this.car) this.scene.remove(this.car.group); if (this.ghost) this.scene.remove(this.ghost.group); this.car = this.ghost = null; this.ground = null; this.trees = null; this.grass = null; this.props = null; this.fx = null; }
-  setCar(id: CarId, livery: number) { if (this.car) { this.scene.remove(this.car.group); this.car.dispose(); } const S = this.stage!, d = { forest: '#a58c6a', snow: '#e8eef6', coast: '#9a9080', desert: '#d39a66', moor: '#4e3b2c' }[S.region]; this.car = new CarView(id, livery, { night: this.mood!.night > 0.4 || S.weather.fog > 0.5, dirt: d }); this.scene.add(this.car.group); this.dirt = 0; this.cut(); }
-  setGhost(id: CarId | null, livery = 1) { if (this.ghost) { this.scene.remove(this.ghost.group); this.ghost.dispose(); this.ghost = null; } if (id) { this.ghost = new CarView(id, livery, { ghost: true }); this.scene.add(this.ghost.group); } }
+  unload() {
+    for (const q of [this.ground, this.trees, this.grass, this.props, this.fx, this.car, this.ghost]) q?.dispose();
+    if (this.ground) this.scene.remove(this.ground.group, this.trees!.group, this.grass!.mesh, this.props!.group, this.fx!.group);
+    if (this.sea) {
+      this.scene.remove(this.sea);
+      this.sea.geometry.dispose();
+      (this.sea.material as THREE.Material).dispose();
+      this.sea = null;
+    }
+    if (this.car) this.scene.remove(this.car.group);
+    if (this.ghost) this.scene.remove(this.ghost.group);
+    this.car = this.ghost = null;
+    this.ground = null;
+    this.trees = null;
+    this.grass = null;
+    this.props = null;
+    this.fx = null;
+  }
+  setCar(id: CarId, livery: number) {
+    if (this.car) {
+      this.scene.remove(this.car.group);
+      this.car.dispose();
+    }
+    const S = this.stage!,
+      d = { forest: '#a58c6a', snow: '#e8eef6', coast: '#9a9080', desert: '#d39a66', moor: '#4e3b2c' }[S.region];
+    this.car = new CarView(id, livery, { night: this.mood!.night > 0.4 || S.weather.fog > 0.5, dirt: d });
+    this.scene.add(this.car.group);
+    this.dirt = 0;
+    this.cut();
+  }
+  setGhost(id: CarId | null, livery = 1) {
+    if (this.ghost) {
+      this.scene.remove(this.ghost.group);
+      this.ghost.dispose();
+      this.ghost = null;
+    }
+    if (id) {
+      this.ghost = new CarView(id, livery, { ghost: true });
+      this.scene.add(this.ghost.group);
+    }
+  }
   /** Jump the camera to its place instead of gliding. */
-  cut() { this.fresh = true; this.tvAt = -1; }
+  cut() {
+    this.fresh = true;
+    this.tvAt = -1;
+  }
   /** Draws one frame. `dt` is 0 when paused. */
   frame(c: CarState, dt: number, real = dt) {
-    U.uTime.value += dt; if (!this.car || !this.T) return; const S = this.stage!, id = c.wheels[2].surface.id; this.dirt = Math.min(0.95, this.dirt + dt * speedOf(c) * (id === 'tarmac' ? 0.00006 : id === 'mud' ? 0.0011 : 0.0004) * (1 + S.weather.wet)); this.car.update(c, this.dirt); U.uCar.value.set(c.px, c.py, c.pz, 1); if (dt > 0) this.fx!.update(c, dt, S.weather.wet); this.moveCamera(c, real); const p = this.camera.position; this.car.group.visible = this.mode !== 'bonnet' || true;
-    this.ground!.update(p); this.trees!.update(p); this.grass!.update(p); this.light(c); this.renderer.info.reset(); this.renderer.render(this.scene, this.camera); this.fx!.after();
+    U.uTime.value += dt;
+    if (!this.car || !this.T) return;
+    const S = this.stage!,
+      id = c.wheels[2].surface.id;
+    this.dirt = Math.min(
+      0.95,
+      this.dirt + dt * speedOf(c) * (id === 'tarmac' ? 0.00006 : id === 'mud' ? 0.0011 : 0.0004) * (1 + S.weather.wet),
+    );
+    this.car.update(c, this.dirt);
+    U.uCar.value.set(c.px, c.py, c.pz, 1);
+    if (dt > 0) this.fx!.update(c, dt, S.weather.wet);
+    this.moveCamera(c, real);
+    const p = this.camera.position;
+    this.car.group.visible = this.mode !== 'bonnet' || true;
+    this.ground!.update(p);
+    this.trees!.update(p);
+    this.grass!.update(p);
+    this.light(c);
+    this.renderer.info.reset();
+    this.renderer.render(this.scene, this.camera);
+    this.fx!.after();
   }
   /** Runs dust and marks without drawing, so a picture can start mid-stage. */
-  warp(c: CarState, dt: number) { U.uTime.value += dt; this.fx!.update(c, dt, this.stage!.weather.wet); this.dirt = Math.min(0.95, this.dirt + dt * 0.03); }
-  private light(c: CarState) { const R = 52, sm = this.sun.shadow.camera, d = U.uSun.value, a = new THREE.Vector3(c.px, c.py, c.pz).lerp(this.camera.position, 0.25), f = new THREE.Vector3(); this.camera.getWorldDirection(f); a.addScaledVector(f, 24); const tx = (2 * R) / this.quality.shadow, right = new THREE.Vector3(0, 1, 0).cross(d).normalize(), up = d.clone().cross(right), u = Math.round(a.dot(right) / tx) * tx, v = Math.round(a.dot(up) / tx) * tx, w = a.dot(d); a.set(0, 0, 0).addScaledVector(right, u).addScaledVector(up, v).addScaledVector(d, w); this.sun.target.position.copy(a); this.sun.position.copy(a).addScaledVector(d, 200); if (sm.right !== R) { sm.left = sm.bottom = -R; sm.right = sm.top = R; sm.updateProjectionMatrix(); } }
+  warp(c: CarState, dt: number) {
+    U.uTime.value += dt;
+    this.fx!.update(c, dt, this.stage!.weather.wet);
+    this.dirt = Math.min(0.95, this.dirt + dt * 0.03);
+  }
+  private light(c: CarState) {
+    const R = 52,
+      sm = this.sun.shadow.camera,
+      d = U.uSun.value,
+      a = new THREE.Vector3(c.px, c.py, c.pz).lerp(this.camera.position, 0.25),
+      f = new THREE.Vector3();
+    this.camera.getWorldDirection(f);
+    a.addScaledVector(f, 24);
+    const tx = (2 * R) / this.quality.shadow,
+      right = new THREE.Vector3(0, 1, 0).cross(d).normalize(),
+      up = d.clone().cross(right),
+      u = Math.round(a.dot(right) / tx) * tx,
+      v = Math.round(a.dot(up) / tx) * tx,
+      w = a.dot(d);
+    a.set(0, 0, 0).addScaledVector(right, u).addScaledVector(up, v).addScaledVector(d, w);
+    this.sun.target.position.copy(a);
+    this.sun.position.copy(a).addScaledVector(d, 200);
+    if (sm.right !== R) {
+      sm.left = sm.bottom = -R;
+      sm.right = sm.top = R;
+      sm.updateProjectionMatrix();
+    }
+  }
   private moveCamera(c: CarState, dt: number) {
-    const cam = this.camera, S = CARS[c.spec], R = axes(c), v = speedOf(c), T = this.T!, head = Math.atan2(-R.bx, R.bz), travel = v > 4 && forwardSpeed(c) > 0 ? Math.atan2(c.vx, -c.vz) : head, m = this.mode; let fov = 60, roll = 0; this.bump = Math.max(this.bump * Math.exp(-dt * 6), c.hit * 0.8);
-    if (m === 'bonnet') { const f = new THREE.Vector3(-R.bx, -R.by, -R.bz), u = new THREE.Vector3(R.ux, R.uy, R.uz), h = S.size[1] - S.cg + 0.02, b = S.id === 'bruin' ? 0.1 : 0.32; cam.position.set(c.px, c.py, c.pz).addScaledVector(u, h - 0.12).addScaledVector(f, S.size[2] * 0.5 - (S.size[2] * b + 0.75)); this.look.copy(cam.position).addScaledVector(f, 20).addScaledVector(u, -0.9); cam.up.copy(u).lerp(new THREE.Vector3(0, 1, 0), 0.35).normalize(); fov = 66 + v * 0.16; }
-    else if (m === 'tv') { this.tv(c); cam.position.copy(this.tvPos); this.look.set(c.px, c.py + 0.2, c.pz); cam.up.set(0, 1, 0); fov = clamp((Math.atan(4.4 / Math.max(5, cam.position.distanceTo(this.look))) * 2 * 180) / Math.PI, 9, 62); }
-    else if (m === 'free') { const p = this.photo, y = head + p.yaw; cam.position.set(c.px + Math.sin(y) * Math.cos(p.pitch) * p.dist, c.py + 0.1 + Math.sin(p.pitch) * p.dist, c.pz - Math.cos(y) * Math.cos(p.pitch) * p.dist); cam.position.y = Math.max(cam.position.y, T.height(cam.position.x, cam.position.z) + 0.25); this.look.set(c.px, c.py + 0.1, c.pz); cam.up.set(0, 1, 0); fov = p.fov; }
-    else { const far = m === 'far', dist = (far ? 7.6 : 5.5) + S.size[2] * 0.12 + v * 0.018, high = (far ? 2.75 : 1.75) + (S.size[1] - 1.4) * 0.8; const aim = head + clamp(wrap(travel - head), -0.7, 0.7) * 0.55 * smooth(4, 12, v); if (this.fresh) { this.yaw = aim; this.camY = c.py; } this.yaw += wrap(aim - this.yaw) * (1 - Math.exp(-dt * lerp(3.2, 6, smooth(3, 20, v)))); this.camY += (c.py - this.camY) * (1 - Math.exp(-dt * 11)); const s = Math.sin(this.yaw), k = Math.cos(this.yaw); this.pos.set(c.px - s * dist, this.camY + high, c.pz + k * dist); const g = Math.max(T.height(this.pos.x, this.pos.z), T.height(c.px - s * dist * 0.5, c.pz + k * dist * 0.5) - 0.2) + 0.85; this.pos.y = Math.max(this.pos.y, g); cam.position.copy(this.pos); this.look.set(c.px + s * 7, this.camY + 0.55, c.pz - k * 7); cam.up.set(0, 1, 0); roll = clamp(c.wy * 0.018, -0.03, 0.03) * smooth(5, 20, v); fov = 57 + 13 * smooth(6, 52, v); }
-    if (m !== 'free' && m !== 'tv') { const t = U.uTime.value * 17, a = (0.004 + (c.wheels[0].onGround ? c.wheels[0].surface.rough * 0.28 : 0)) * smooth(10, 45, v) * this.shake + this.bump * 0.12 * this.shake; cam.position.x += noise(t, 1, 1) * a; cam.position.y += noise(t, 5, 2) * a * 1.3; }
-    cam.lookAt(this.look); cam.rotateZ(roll); { const W = window.innerWidth, H = window.innerHeight, x = W > 900 ? -this.shift * W * 0.8 : 0; if (x) cam.setViewOffset(W, H, x, 0, W, H); else if (cam.view) cam.clearViewOffset(); } const tall = cam.aspect < 1 ? 1.35 : 1; if (Math.abs(cam.fov - fov * tall) > 0.02) { cam.fov = this.fresh || m === 'tv' || m === 'free' ? fov * tall : cam.fov + (fov * tall - cam.fov) * (1 - Math.exp(-dt * 5)); cam.updateProjectionMatrix(); } this.fresh = false; this.dome.position.copy(cam.position);
+    const cam = this.camera,
+      S = CARS[c.spec],
+      R = axes(c),
+      v = speedOf(c),
+      T = this.T!,
+      head = Math.atan2(-R.bx, R.bz),
+      travel = v > 4 && forwardSpeed(c) > 0 ? Math.atan2(c.vx, -c.vz) : head,
+      m = this.mode;
+    let fov = 60,
+      roll = 0;
+    this.bump = Math.max(this.bump * Math.exp(-dt * 6), c.hit * 0.8);
+    if (m === 'bonnet') {
+      const f = new THREE.Vector3(-R.bx, -R.by, -R.bz),
+        u = new THREE.Vector3(R.ux, R.uy, R.uz),
+        h = S.size[1] - S.cg + 0.02,
+        b = S.id === 'bruin' ? 0.1 : 0.32;
+      cam.position
+        .set(c.px, c.py, c.pz)
+        .addScaledVector(u, h - 0.12)
+        .addScaledVector(f, S.size[2] * 0.5 - (S.size[2] * b + 0.75));
+      this.look.copy(cam.position).addScaledVector(f, 20).addScaledVector(u, -0.9);
+      cam.up
+        .copy(u)
+        .lerp(new THREE.Vector3(0, 1, 0), 0.35)
+        .normalize();
+      fov = 66 + v * 0.16;
+    } else if (m === 'tv') {
+      this.tv(c);
+      cam.position.copy(this.tvPos);
+      this.look.set(c.px, c.py + 0.2, c.pz);
+      cam.up.set(0, 1, 0);
+      fov = clamp((Math.atan(4.4 / Math.max(5, cam.position.distanceTo(this.look))) * 2 * 180) / Math.PI, 9, 62);
+    } else if (m === 'free') {
+      const p = this.photo,
+        y = head + p.yaw;
+      cam.position.set(
+        c.px + Math.sin(y) * Math.cos(p.pitch) * p.dist,
+        c.py + 0.1 + Math.sin(p.pitch) * p.dist,
+        c.pz - Math.cos(y) * Math.cos(p.pitch) * p.dist,
+      );
+      cam.position.y = Math.max(cam.position.y, T.height(cam.position.x, cam.position.z) + 0.25);
+      this.look.set(c.px, c.py + 0.1, c.pz);
+      cam.up.set(0, 1, 0);
+      fov = p.fov;
+    } else {
+      const far = m === 'far',
+        dist = (far ? 7.6 : 5.5) + S.size[2] * 0.12 + v * 0.018,
+        high = (far ? 2.75 : 1.75) + (S.size[1] - 1.4) * 0.8;
+      const aim = head + clamp(wrap(travel - head), -0.7, 0.7) * 0.55 * smooth(4, 12, v);
+      if (this.fresh) {
+        this.yaw = aim;
+        this.camY = c.py;
+      }
+      this.yaw += wrap(aim - this.yaw) * (1 - Math.exp(-dt * lerp(3.2, 6, smooth(3, 20, v))));
+      this.camY += (c.py - this.camY) * (1 - Math.exp(-dt * 11));
+      const s = Math.sin(this.yaw),
+        k = Math.cos(this.yaw);
+      this.pos.set(c.px - s * dist, this.camY + high, c.pz + k * dist);
+      const g = Math.max(T.height(this.pos.x, this.pos.z), T.height(c.px - s * dist * 0.5, c.pz + k * dist * 0.5) - 0.2) + 0.85;
+      this.pos.y = Math.max(this.pos.y, g);
+      cam.position.copy(this.pos);
+      this.look.set(c.px + s * 7, this.camY + 0.55, c.pz - k * 7);
+      cam.up.set(0, 1, 0);
+      roll = clamp(c.wy * 0.018, -0.03, 0.03) * smooth(5, 20, v);
+      fov = 57 + 13 * smooth(6, 52, v);
+    }
+    if (m !== 'free' && m !== 'tv') {
+      const t = U.uTime.value * 17,
+        a =
+          (0.004 + (c.wheels[0].onGround ? c.wheels[0].surface.rough * 0.28 : 0)) * smooth(10, 45, v) * this.shake +
+          this.bump * 0.12 * this.shake;
+      cam.position.x += noise(t, 1, 1) * a;
+      cam.position.y += noise(t, 5, 2) * a * 1.3;
+    }
+    cam.lookAt(this.look);
+    cam.rotateZ(roll);
+    {
+      const W = window.innerWidth,
+        H = window.innerHeight,
+        x = W > 900 ? -this.shift * W * 0.8 : 0;
+      if (x) cam.setViewOffset(W, H, x, 0, W, H);
+      else if (cam.view) cam.clearViewOffset();
+    }
+    const tall = cam.aspect < 1 ? 1.35 : 1;
+    if (Math.abs(cam.fov - fov * tall) > 0.02) {
+      cam.fov =
+        this.fresh || m === 'tv' || m === 'free' ? fov * tall : cam.fov + (fov * tall - cam.fov) * (1 - Math.exp(-dt * 5));
+      cam.updateProjectionMatrix();
+    }
+    this.fresh = false;
+    this.dome.position.copy(cam.position);
   }
   /** Trackside cameras for replays: each covers a stretch, then the next takes over. */
-  private tv(c: CarState) { const t = this.T!.track, gap = 95, n = Math.floor(c.s / gap); if (n === this.tvAt) return; this.tvAt = n; const s = Math.min(t.n - 2, (n + 0.62) * gap), kind = (n * 7 + 3) % 4; let bend = 0; for (let i = -30; i <= 30; i += 5) bend += t.sample(t.k, clamp(s + i, 0, t.n - 2)); const side = bend > 0.02 ? -1 : bend < -0.02 ? 1 : n % 2 ? 1 : -1, T = this.T!, h = [0.45, 2.2, 1.1, 4.5][kind]; let lat = 0, p = t.point(s), clear = -1; // take the spot with the fewest trees between it and the road
-    for (const off of [[1.7, 5, 3, 7][kind], 1.5, 2.6, 4.2]) for (const q of [side, -side]) { const l = q * (t.sample(t.half, s) + off), a = t.point(s, l); let room = 9; for (const u of [-40, -20, 0, 20]) { const b = t.point(s + u); for (const k of [0, 0.12, 0.3, 0.55, 0.8]) { const x = lerp(a.x, b.x, k), z = lerp(a.z, b.z, k); T.forTrees(x, z, (w) => { room = Math.min(room, Math.hypot(w.x - x, w.z - z) - (k < 0.2 ? 0.5 : 0)); }); } } room = Math.min(room, 3.4); if (room > clear + 0.3) { clear = room; lat = l; p = a; } }
-    let y = T.height(p.x, p.z); for (let q = 1; q < 6; q++) { const a = t.point(s, lat * (1 - q / 6)); y = Math.max(y, T.height(a.x, a.z) - 0.2); } this.tvPos.set(p.x, y + h, p.z); }
+  private tv(c: CarState) {
+    const t = this.T!.track,
+      gap = 95,
+      n = Math.floor(c.s / gap);
+    if (n === this.tvAt) return;
+    this.tvAt = n;
+    const s = Math.min(t.n - 2, (n + 0.62) * gap),
+      kind = (n * 7 + 3) % 4;
+    let bend = 0;
+    for (let i = -30; i <= 30; i += 5) bend += t.sample(t.k, clamp(s + i, 0, t.n - 2));
+    const side = bend > 0.02 ? -1 : bend < -0.02 ? 1 : n % 2 ? 1 : -1,
+      T = this.T!,
+      h = [0.45, 2.2, 1.1, 4.5][kind];
+    let lat = 0,
+      p = t.point(s),
+      clear = -1; // take the spot with the fewest trees between it and the road
+    for (const off of [[1.7, 5, 3, 7][kind], 1.5, 2.6, 4.2])
+      for (const q of [side, -side]) {
+        const l = q * (t.sample(t.half, s) + off),
+          a = t.point(s, l);
+        let room = 9;
+        for (const u of [-40, -20, 0, 20]) {
+          const b = t.point(s + u);
+          for (const k of [0, 0.12, 0.3, 0.55, 0.8]) {
+            const x = lerp(a.x, b.x, k),
+              z = lerp(a.z, b.z, k);
+            T.forTrees(x, z, (w) => {
+              room = Math.min(room, Math.hypot(w.x - x, w.z - z) - (k < 0.2 ? 0.5 : 0));
+            });
+          }
+        }
+        room = Math.min(room, 3.4);
+        if (room > clear + 0.3) {
+          clear = room;
+          lat = l;
+          p = a;
+        }
+      }
+    let y = T.height(p.x, p.z);
+    for (let q = 1; q < 6; q++) {
+      const a = t.point(s, lat * (1 - q / 6));
+      y = Math.max(y, T.height(a.x, a.z) - 0.2);
+    }
+    this.tvPos.set(p.x, y + h, p.z);
+  }
   /** Turntable for menus: circles the parked car. */
-  get stats() { const i = this.renderer.info.render; return { calls: i.calls, tris: i.triangles }; }
+  get stats() {
+    const i = this.renderer.info.render;
+    return { calls: i.calls, tris: i.triangles };
+  }
 }

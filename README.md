@@ -4,9 +4,11 @@ A 3D rally driving game that runs in the browser. Ten roads through forest, snow
 
 **Play: https://zach-shirley.github.io/rally-stages/**
 
-![Sliding through the autumn forest](docs/forest.jpg)
+![The Kestrel in the autumn forest](docs/forest.jpg)
 
 ![Above the sea on Vellamar Corniche](docs/coast.jpg)
+
+![The Bruin on Ochre Flats](docs/desert.jpg)
 
 Status: playable and complete. Ten single stages with medals, a ten-stage championship, ghosts, replays and photo mode.
 
@@ -56,9 +58,11 @@ The driving code (`src/sim`) never touches the drawing code, so a whole stage ca
 
 The same drive gives exactly the same result from 20 to 240 frames a second, and with uneven frames.
 
-Computer drivers use the same wheel and pedals as the player. Four kinds drive every stage in every car: a slow and unsteady one, a middling one, a quick one, and one that can only tap keys. RESULTS
+Computer drivers use the same wheel and pedals as the player. Four kinds drive every stage in every car: a slow and unsteady one, a middling one, a quick one, and one that can only tap keys. In the last full run all 200 drives finished with help on, none needing to be put back on the road, and all 200 finished with help off, though the Harrow on snow and moor often needed several recoveries.
 
-They also found real faults, now fixed: steep downhill corners that threw everyone off, blind crests on Cairn Road that landed in a bend, and one rear-drive car that could not be caught once it slid.
+A fresh AI tester then played it from key presses alone. It found that recovering on a steep snowy climb could leave the car spinning in place, that the first minute never named the keys, and that damage built up too fast. All three are fixed.
+
+They also found real faults, now fixed: steep downhill corners that threw everyone off, blind crests on Cairn Road that landed in a bend, and cars that could not be caught once they slid.
 
 In a real browser, a test drives a whole stage with key presses, plays a full championship, and checks the menus, gamepad, touch controls, replay, photo mode and recovery from a lost graphics card.
 
