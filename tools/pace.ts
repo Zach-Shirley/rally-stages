@@ -1,5 +1,5 @@
 // Real play: the computer driver drives stages live while the frame rate actually reached is recorded.
-// Usage: node tools/pace.ts [url]; env SIZE=1920x1080, GPU=fast, Q=auto|low|medium|high, SECS=7, ONLY=charcoal,skarn, AT=30,90
+// Usage: node tools/pace.ts [url]; env SITE=folder of another build, SIZE=1920x1080, GPU=fast, Q=auto|low|medium|high, SECS=7, ONLY=charcoal,skarn, AT=30,90
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 type Any = any;
@@ -7,7 +7,13 @@ const [W, H] = (process.env.SIZE ?? '1920x1080').split('x').map(Number),
   secs = +(process.env.SECS ?? 7),
   ids = (process.env.ONLY ?? 'charcoal,hollow,skarn,glass,corniche,walls,ochre,canyon,moss,cairn').split(','),
   spots = (process.env.AT ?? '10,70').split(',').map(Number),
-  srv = process.argv[2] ? null : await preview({ preview: { port: 5348, strictPort: true }, logLevel: 'silent' }),
+  srv = process.argv[2]
+    ? null
+    : await preview({
+        preview: { port: 5348, strictPort: true },
+        build: { outDir: process.env.SITE ?? 'dist' },
+        logLevel: 'silent',
+      }),
   b = await chromium.launch({
     channel: 'chrome',
     headless: true,

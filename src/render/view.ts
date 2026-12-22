@@ -111,7 +111,9 @@ export class View {
   }
   setQuality(q: Quality, auto = false) {
     if (q !== this.quality || auto !== this.auto || !this.sheet) {
-      this.px = auto ? (this.small ? 1.25e6 : 2.6e6) : 1e9;
+      // A change of detail while playing keeps the picture size that worked, so it does not stutter again
+      if (!auto) this.px = 1e9;
+      else if (!this.auto || !this.sheet) this.px = this.small ? 1.25e6 : 2.6e6;
       this.roof = 1e9;
       this.good = this.lap.length = 0;
       this.skip = 60;
