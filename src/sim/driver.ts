@@ -1,7 +1,7 @@
 // A computer driver that uses the same steering wheel and pedals as the player.
 import { CARS } from './cars.ts';
 import { EASY, GRAVITY, axes, forwardSpeed, type Assists, type CarState, type Input } from './car.ts';
-import { clamp, lerp, noise, smooth, wrap } from './math.ts';
+import { clamp, lerp, noise, smooth, toward, wrap } from './math.ts';
 import { SURFACES, SURFACE_IDS } from './surfaces.ts';
 import type { Terrain } from './terrain.ts';
 
@@ -36,10 +36,12 @@ export class Line {
   }
 }
 export class Driver {
-  skill: Skill; line: Line; private T: Terrain; private t = 0; private queue: { t: number; i: Input }[] = []; private seed: number; private now: Input = { steer: 0, throttle: 0, brake: 0, hand: 0 }; private next = 0; private stuck = 0; private back = 0; private jams = 0; private best = 0; private lost = 0; /** Countersteer the car will not add by itself. */ private own: number;
+  skill: Skill; line: Line; private T: Terrain; private t = 0; private queue: { t: number; i: Input }[] = []; private seed: number; private now: Input = { steer: 0, throttle: 0, brake: 0, hand: 0 }; private next = 0; private stuck = 0; private back = 0; private jams = 0; private best = 0; private lost = 0; private wheel = 0; /** Countersteer the car will not add by itself. */ private own: number;
   constructor(T: Terrain, car: CarState, skill: Skill, seed = 1, wet = 0, assists: Assists = EASY) { this.T = T; this.own = 0.95 - assists.counter; this.skill = skill; this.seed = seed; this.line = new Line(T, car, skill.pace, wet); }
   drive(c: CarState, dt: number): Input {
-    this.t += dt; this.next -= dt; if (this.next <= 0) { this.next = 1 / 60; this.queue.push({ t: this.t + this.skill.delay, i: this.think(c) }); } while (this.queue.length && this.queue[0].t <= this.t) this.now = this.queue.shift()!.i; return this.now;
+    this.t += dt; this.next -= dt; if (this.next <= 0) { this.next = 1 / 60; this.queue.push({ t: this.t + this.skill.delay, i: this.think(c) }); } while (this.queue.length && this.queue[0].t <= this.t) this.now = this.queue.shift()!.i; if (!this.skill.keys) return this.now; // keys pass through the same easing as the player's
+    const want = this.now.steer, key = Math.abs(want) > 0.12 && (want - this.wheel) * Math.sign(want) > 0 ? Math.sign(want) : 0; // tapping holds the wheel part-way
+    this.wheel = toward(this.wheel, key, dt * (key === 0 || key !== Math.sign(this.wheel) ? 7.5 : 4.2)); return { ...this.now, steer: this.wheel };
   }
   private think(c: CarState): Input {
     const L = this.line, t = this.T.track, vf = forwardSpeed(c), v = Math.hypot(c.vx, c.vz), S = CARS[c.spec], o: Input = { steer: 0, throttle: 0, brake: 0, hand: 0 };
@@ -55,7 +57,7 @@ export class Driver {
     const d = want - v; if (d > 0) o.throttle = clamp(d * 0.5 + 0.25, 0, 1) * (1 - 0.55 * smooth(0.18, 0.55, Math.abs(slip))); else if (d < -0.6) o.brake = clamp(-d * 0.35, 0, 1) * (1 - 0.7 * smooth(0.15, 0.5, Math.abs(slip))); if (c.air > 0.1) { o.brake = 0; o.steer *= 0.3; }
     // Feather the pedals at the limit, as a person learns to
     const grip = Math.max(...c.wheels.map((w) => (w.onGround ? w.slip : 0))); if (grip > 1.15) { const ease = 1 - 0.7 * smooth(1.15, 2, grip); o.brake *= ease; o.throttle *= ease; }
-    if (this.skill.keys) { o.steer = Math.abs(o.steer) > 0.3 ? Math.sign(o.steer) : 0; o.throttle = o.throttle > 0.4 ? 1 : 0; o.brake = o.brake > 0.35 ? 1 : 0; }
+    if (this.skill.keys) { o.throttle = o.throttle > 0.4 ? 1 : 0; o.brake = o.brake > 0.35 ? 1 : 0; }
     return o;
   }
 }
