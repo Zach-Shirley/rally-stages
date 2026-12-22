@@ -32,7 +32,7 @@ export class Line {
       const g = grip(i) * GRAVITY, k = Math.abs(this.curve[i]); v[i] = Math.min(75, Math.sqrt(g / Math.max(k, 1e-4))); const e = 9, a = Math.max(0, i - e), b = Math.min(n - 1, i + e), drop = (2 * t.y[i] - t.y[a] - t.y[b]) / (e * e); // positive over a crest
       if (drop > 0.002) { let bend = 0; for (let q = i; q < Math.min(n, i + 45); q++) bend = Math.max(bend, Math.abs(this.curve[q])); v[i] = Math.min(v[i], Math.sqrt((GRAVITY * lerp(1.9, 0.75, smooth(0.004, 0.02, bend)) * lerp(0.75, 1, pace)) / drop)); }
     }
-    for (let i = n - 2; i >= 0; i--) { const slope = t.y[i + 1] - t.y[i], a = Math.max(0.6, grip(i) * 0.82 + slope) * GRAVITY; v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * a)); }
+    for (let i = n - 2; i >= 0; i--) { const slope = t.y[i + 1] - t.y[i], a = Math.max(0.08, grip(i) * 0.82 + slope) * GRAVITY; v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * a)); }
   }
 }
 export class Driver {

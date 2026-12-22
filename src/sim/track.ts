@@ -5,8 +5,8 @@ import { SURFACE_IDS, type SurfaceId } from './surfaces.ts';
 /**
  * The road language. Each word is one piece of road:
  *   s120        straight, 120 m            L45/60      left 45 degrees, 60 m radius      R...  right
- *   +1.2 / -1   after a piece: a crest or dip of that height in the middle of it
- *   j1.4        after a piece: a jump, a long ramp with a sharp drop behind it
+ *   +1.2 / -1   after a piece: a crest or dip of that height, 36 m long, in the middle of it
+ *   j1.4        after a piece: a 30 m ramp of that height with a sharp drop behind it
  *   w5          half width from here on, in decimetres x10 (w3.2 = 3.2 m each side)
  *   =tarmac     surface from here on
  */
@@ -44,7 +44,7 @@ export class Track {
       for (let q = 0; q < steps; q++) {
         d = q * step; const t = d / p.len, k = k0 * Math.min(1, t / 0.3, (1 - t) / 0.3);
         if (left <= 1e-9) { // one sample each metre
-          let up = 0; if (p.hump) up += p.hump * Math.sin(Math.PI * t) ** 2; if (p.jump) up += p.jump * (t < 0.62 ? (t / 0.62) ** 2 * (3 - 2 * (t / 0.62)) * 0.35 + (t / 0.62) * 0.65 : Math.max(0, 1 - (t - 0.62) / 0.3) ** 2);
+          let up = 0; const mid = d - p.len / 2; if (p.hump && Math.abs(mid) < 18) up += p.hump * Math.cos((mid / 36) * Math.PI) ** 2; if (p.jump) { const r = (mid + 24) / 30; up += p.jump * (r < 0 ? 0 : r < 1 ? r * r * (1.6 - 0.6 * r) : clamp(1 - (mid - 6) / 9, 0, 1) ** 1.5); }
           X.push(x); Z.push(z); H.push(h); K.push(k); W.push(p.half); S.push(SURFACE_IDS.indexOf(p.surface)); P.push(up); left = 1;
         }
         h += k * step; x += Math.sin(h) * step; z -= Math.cos(h) * step; left -= step;
@@ -58,7 +58,8 @@ export class Track {
   /** Lays the road over the land: it follows the ground but never too steeply. */
   settle(ground: (x: number, z: number) => number, maxGrade: number, soften: number) {
     let y = Float64Array.from({ length: this.n }, (_, i) => ground(this.x[i], this.z[i])); y = blur(y, soften);
-    for (let pass = 0; pass < 40; pass++) for (const dir of [1, -1]) for (let q = 1; q < this.n; q++) { const i = dir > 0 ? q : this.n - 1 - q, a = i - dir, e = y[i] - y[a]; if (Math.abs(e) > maxGrade) { const fix = (Math.abs(e) - maxGrade) * Math.sign(e) * 0.5; y[i] -= fix; y[a] += fix; } }
+    // Halfway between the highest and lowest roads that never pass the steepest allowed slope
+    const n = this.n, low = Float64Array.from(y), high = Float64Array.from(y); for (let i = 1; i < n; i++) { low[i] = Math.min(low[i], low[i - 1] + maxGrade); high[i] = Math.max(high[i], high[i - 1] - maxGrade); } for (let i = n - 2; i >= 0; i--) { low[i] = Math.min(low[i], low[i + 1] + maxGrade); high[i] = Math.max(high[i], high[i + 1] - maxGrade); } y = y.map((_, i) => (low[i] + high[i]) / 2);
     y = blur(y, 14); for (let i = 0; i < this.n; i++) y[i] += this.hump[i]; this.y = blur(y, 1.5);
   }
   /** Every road sample within `r` metres. */

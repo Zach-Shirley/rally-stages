@@ -12,9 +12,15 @@
     "test:browser": "node tests/browser.ts",
     "format": "prettier --write src tests tools"
   },
-  "prettier": { "printWidth": 130, "singleQuote": true },
-  "dependencies": { "three": "^0.188.0" },
+  "prettier": {
+    "printWidth": 130,
+    "singleQuote": true
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
   "devDependencies": {
+    "@fontsource/barlow-condensed": "^5.3.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
     "playwright": "^1.66.1",
