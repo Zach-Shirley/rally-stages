@@ -165,7 +165,7 @@ export class Driver {
     // Bend needed to reach the aim point, plus enough to swing the nose
     const bend = (2 * Math.sin(e)) / ahead,
       need = Math.atan(bend * S.base) + e * 1.15,
-      limit = lerp(S.lock, 0.42, smooth(3, 18, v));
+      limit = lerp(S.lock, 0.42, smooth(3, 8, v));
     const swing = v * bend + c.wy;
     const slide =
       v > 3 && vf > 0
@@ -186,7 +186,7 @@ export class Driver {
     }
     // Feather the pedals at the limit, as a person learns to
     const grip = Math.max(...c.wheels.map((w) => (w.onGround ? w.slip : 0)));
-    if (grip > 1.15) {
+    if (grip > 1.15 && (v > 11 || Math.abs(slip) > 0.15)) {
       const ease = 1 - 0.7 * smooth(1.15, 2, grip);
       o.brake *= ease;
       o.throttle *= ease;

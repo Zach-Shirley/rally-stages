@@ -62,11 +62,13 @@ const T: Record<string, () => Promise<string>> = {
     });
     const held = new Set<string>(),
       t0 = Date.now();
-    let shot = false;
+    let shot = false,
+      pressed = -9;
+    const off: string[] = [];
     while ((await ev(p, (g) => g.info.state)) === 'drive' && Date.now() - t0 < 260000) {
       const w = await ev(p, (g) => {
         const i = g.watch.drive(g.run.car, 0.03);
-        return { ...i, phase: g.run.phase, t: g.run.time };
+        return { ...i, phase: g.run.phase, t: g.run.time, s: g.run.car.s, lat: g.run.car.lat };
       });
       for (const [k, on] of [
         ['ArrowLeft', w.steer < -0.3],
@@ -80,6 +82,11 @@ const T: Record<string, () => Promise<string>> = {
           if (on) held.add(k);
           else held.delete(k);
         }
+      if (w.recover && w.t > pressed + 2) {
+        pressed = w.t;
+        await p.keyboard.press('r');
+        off.push(`${w.s.toFixed(0)} m, ${w.lat.toFixed(0)} m to the side`);
+      }
       if (!shot && w.t > 60) {
         shot = true;
         await snap(p, 'keys');
@@ -100,7 +107,7 @@ const T: Record<string, () => Promise<string>> = {
     assert.ok(await ev(p, (g) => !!g.ghost));
     assert.deepEqual(errs, []);
     await c.close();
-    return `Charcoal Burn in ${r.t.toFixed(1)} s with ${r.rec} recoveries, medal ${r.m}, kept after a reload, and its ghost is there to chase (${r.q} graphics)`;
+    return `Charcoal Burn in ${r.t.toFixed(1)} s with ${r.rec} recoveries${off.length ? ` (${off.join('; ')})` : ''}, medal ${r.m}, kept after a reload, and its ghost is there to chase (${r.q} graphics)`;
   },
   async menus() {
     const { c, p, errs } = await open({}, all),

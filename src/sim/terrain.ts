@@ -53,10 +53,10 @@ export class Terrain {
   trees: Tree[] = [];
   walls: Wall[] = [];
   private treeCells = new Map<number, Tree[]>();
-  constructor(track: Track, region: Region, seed: number, walls: Wall[] = []) {
+  constructor(track: Track, region: Region, seed: number, walls: Wall[] = [], rails = false) {
     this.track = track;
     this.region = region;
-    this.walls = walls;
+    this.walls = [...walls];
     track.settle(region.ground, region.grade, region.soften);
     this.x0 = Math.floor((track.minX - MARGIN) / TILE) * TILE;
     this.z0 = Math.floor((track.minZ - MARGIN) / TILE) * TILE;
@@ -73,6 +73,7 @@ export class Terrain {
         for (let b = -1; b <= 1; b++)
           want.add(this.key(Math.floor((track.x[i] + a * REACH) / TILE), Math.floor((track.z[i] + b * REACH) / TILE)));
     for (const k of want) this.tiles.set(k, this.tile(Math.floor(k / 8192) - 4096, (k % 8192) - 4096));
+    if (rails) this.guard();
     this.plant(seed);
   }
   private key(ix: number, iz: number) {
@@ -254,6 +255,40 @@ export class Terrain {
     o.nz = -b * l;
     return o;
   }
+  /** Adds a rail outside every bend where the ground drops away. */
+  private guard() {
+    const t = this.track,
+      from = Math.floor(t.start) + 20,
+      to = Math.floor(t.finish) - 20;
+    for (const side of [-1, 1]) {
+      const need = new Uint8Array(t.n);
+      for (let s = from; s < to; s++) {
+        const bend = -t.k[s] * side,
+          drop = (out: number) => {
+            const p = t.point(s, side * (t.half[s] + out));
+            return t.y[s] - this.height(p.x, p.z);
+          };
+        if ((bend > 1 / 95 && drop(7) > 1.6) || (bend > 1 / 145 && Math.max(drop(12), drop(24), drop(36)) > 13))
+          need.fill(1, Math.max(from, s - 10), Math.min(to, s + 24));
+      }
+      for (const w of this.walls) if (Math.sign(w.lat) === side) need.fill(0, Math.max(0, w.from), w.to);
+      for (let s = from, a = -1; s <= to; s++) {
+        if (need[s] && s < to) {
+          if (a < 0) a = s;
+        } else if (a >= 0) {
+          if (s - a > 12)
+            this.walls.push({ kind: 'rail', from: a, to: s, lat: side * (Math.max(...t.half.slice(a, s)) + 0.6), h: 0.75 });
+          a = -1;
+        }
+      }
+    }
+  }
+  /** Outside a tight corner, trees stand further back so a small slide does not end the run. */
+  private room(s: number, lat: number) {
+    const t = this.track;
+    for (let q = s - 24; q <= s + 6; q += 6) if (-Math.sign(lat) * t.sample(t.k, clamp(q, 0, t.n - 2)) > 1 / 62) return 7.5;
+    return 0;
+  }
   private plant(seed: number) {
     const r = rng(seed),
       R = this.region,
@@ -280,7 +315,7 @@ export class Terrain {
             z = t.iz * TILE + j + b * G,
             k = Math.min(TILE, Math.round(z - t.iz * TILE)) * (TILE + 1) + Math.min(TILE, Math.round(x - t.ix * TILE)),
             e = t.edge[k];
-          if (e < R.treeGap || c > R.trees(x, z, e)) continue;
+          if (e < R.treeGap || (e < 7.5 && e < this.room(t.s[k], t.lat[k])) || c > R.trees(x, z, e)) continue;
           const y = this.height(x, z);
           if (R.sea !== undefined && y < R.sea + 2) continue;
           add({ x, y: y - 0.15, z, h: 0.55 + d * 0.75, r: 0.2 + d * 0.16, kind: f, solid: e < 24 });

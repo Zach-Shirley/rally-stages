@@ -217,9 +217,17 @@ export function stepCar(c: CarState, T: Terrain, inp: Input, A: Assists): void {
   const front = c.wheels[0].surface,
     slide = speed > 2 ? Math.atan2(vR + c.wy * -S.front, Math.max(2, Math.abs(vF))) * (vF > 0 ? 1 : 0) : 0;
   const useful = Math.atan(front.slipY * 1.35) + Math.atan((S.base * front.grip * GRAVITY) / Math.max(20, speed * speed));
-  const limit = Math.min(S.lock, lerp(S.lock, useful, smooth(3, 14, speed)));
+  const into = Math.max(0, Math.sign(inp.steer) * slide) * (1 - A.counter); // steering into a slide may use the rest of the lock
+  const limit = into + Math.min(S.lock, lerp(S.lock, useful, smooth(3, 14, speed)), lerp(S.lock, 0.44, smooth(3, 7, speed))); // full lock is for walking pace and handbrake turns
   const yank = smooth(0.2, 0.8, c.hand);
-  let want = inp.steer * lerp(limit, S.lock, yank) + clamp(slide, -0.7, 0.7) * A.counter * smooth(3, 9, speed) * (1 - yank);
+  let want =
+    inp.steer * lerp(Math.min(S.lock, limit), S.lock, yank) +
+    clamp(slide, -0.7, 0.7) * A.counter * smooth(3, 9, speed) * (1 - yank);
+  if (A.counter > 0.4 && vF > 3) {
+    // Help keeps the front tyres near their best angle instead of scrubbing sideways past it
+    const best = lerp(0.6, Math.atan(front.slipY) * 1.45, smooth(3, 8, speed)) + yank;
+    want = clamp(want, slide - best, slide + best);
+  }
   want = clamp(want + D.steering * 0.045 * Math.sin(c.s * 0.05 + 1), -S.lock, S.lock);
   c.steer = toward(c.steer, want, (A.counter > 0.5 ? 3.4 : 2.9) * dt);
   c.throttle = toward(c.throttle, inp.throttle, 9 * dt);
@@ -256,7 +264,10 @@ export function stepCar(c: CarState, T: Terrain, inp: Input, A: Assists): void {
     let s = 0;
     for (const i of dw) if (c.wheels[i].onGround && c.wheels[i].slipX > 0.25) s = Math.max(s, c.wheels[i].slip);
     const ease = 0.45 * smooth(0.05, 0.3, Math.abs(Math.atan2(vR, Math.max(3, vF))));
-    gas *= 1 - 0.85 * smooth(1.1 - ease, 2.2 - 1.6 * ease, s);
+    gas *=
+      1 -
+      lerp(0.25, 0.85, Math.max(smooth(4, 11, speed), smooth(0.12, 0.3, Math.abs(Math.atan2(vR, Math.max(2, vF)))))) *
+        smooth(1.1 - ease, 2.2 - 1.6 * ease, s); // gentler when slow, or full lock would leave the car crawling
   }
   let engine = c.shift > 0 ? 0 : gas * pull(S, c.rpm, c.boost) * (1 - D.engine * 0.42);
   if (gas < 0.05 && c.shift <= 0 && speed > 2) engine -= S.torque * 0.16 * smooth(1200, S.redline, c.rpm); // engine braking

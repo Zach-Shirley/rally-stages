@@ -24,6 +24,7 @@ export interface Stage {
   walls?: Wall[];
   /** Lean of the whole land: metres climbed per metre toward +x and +z. */ slope?: [number, number];
   /** Which side of the road falls away to the sea: -1 left, 1 right. */ shore?: number;
+  /** Adds rails outside bends with a drop beside them. */ rails?: boolean;
 }
 const fair: Weather = { hour: 15, rain: 0, snow: 0, fog: 0.1, wet: 0, cloud: 0.25 };
 const wall = (kind: Wall['kind'], side: number, from: number, to: number, lat: number): Wall => ({
@@ -88,6 +89,7 @@ export const STAGES: Stage[] = [
     seed: 41,
     slope: [0.02, -0.03],
     shore: 1,
+    rails: true,
     weather: { ...fair, hour: 17.4, cloud: 0.2, fog: 0.05 },
     road: `s180 R40/90 s60 L55/62 R35/80 s110 L85/34 s70 R50/58 L30/110 s90 R165/13 s80 L45/70 s60 L70/40 R40/75 s130 L160/14 s70 R60/48 s50
       L35/95 R75/36 s120+0.7 L50/66 s80 R95/27 L45/60 s100 R30/120 s60 L65/44 R55/56 s240`,
@@ -110,6 +112,7 @@ export const STAGES: Stage[] = [
     seed: 43,
     slope: [0.02, -0.03],
     shore: -1,
+    rails: true,
     weather: { hour: 10, rain: 0.75, snow: 0, fog: 0.3, wet: 0.85, cloud: 0.9 },
     road: `s170 L40/70 R55/50 s70 w2.6 R80/30 s60 L95/24 s80 R45/58 L35/75 s50 R90/20 s90 w2.9 L60/46 s110 R30/120 L70/36 s60 w2.6 L88/22 s50 R100/21 s70
       L40/64 R35/80 s100 w2.9 R150/14 s90 L50/54 s60 R65/38 L85/28 s120-0.6 R40/85 s70 L45/66 R30/110 s230`,
@@ -163,6 +166,7 @@ export const STAGES: Stage[] = [
     region: 'moor',
     blurb: 'Tarmac, gravel and mud over blind crests, in morning mist. Everything at once.',
     heading: -1.4,
+    rails: true,
     seed: 67,
     weather: { hour: 7.4, rain: 0, snow: 0, fog: 0.62, wet: 0.35, cloud: 0.5 },
     road: `=tarmac s190 L30/140 s90+0.7 R45/100 s120 L70/52 R35/110 s100+0.8 R25/200 s40 =gravel s70 L60/58 s90 R95/30 s60 L40/85 s130j1 R50/75 L45/70 =mud s80 L110/24
@@ -218,7 +222,7 @@ const pave = (S: Stage) => {
 };
 export function buildStage(S: Stage): Terrain {
   const t = pave(S);
-  return new Terrain(t, landOf(S, t), S.seed, S.walls);
+  return new Terrain(t, landOf(S, t), S.seed, S.walls, S.rails);
 }
 /** Only the road, already laid over the land: quick to build, for maps and checks. */
 export function roadOf(S: Stage): Track {
