@@ -5,7 +5,7 @@ import type { Weather } from './stages.ts';
 import type { Terrain } from './terrain.ts';
 
 export type Phase = 'countdown' | 'driving' | 'finished';
-export const RECOVER_COST = 5;
+export const RECOVER_COST = 5, /** Metres per second after a recovery, so nobody is left spinning on a steep icy climb. */ ROLLING = 9;
 export class Run {
   T: Terrain; car: CarState; phase: Phase = 'countdown'; /** Seconds until the start. */ wait: number; time = 0; penalty = 0; splits: number[] = []; recoveries = 0; topSpeed = 0; private bad = 0; private furthest = 0; private left = 0; private pulse = { up: false, down: false };
   constructor(T: Terrain, car: CarId, w: Weather, wait = 3) { this.T = T; this.wait = wait; this.car = makeCar(car); this.car.wet = w.wet; place(this.car, T, T.track.start - 3); this.furthest = this.car.s; }
@@ -23,5 +23,5 @@ export class Run {
     const R = axes(c), lost = R.uy < 0.25 && speedOf(c) < 4 ? 1 : Math.abs(c.lat) > 34 ? 0.6 : 0; this.bad = lost ? this.bad + DT * lost : 0; if (this.bad > 1.2 || c.py < this.T.height(c.px, c.pz) - 3) this.recover();
   }
   /** Puts the car back on the road where it left, for a time penalty. */
-  recover() { if (this.phase !== 'driving') return; const s = Math.min(Math.max(this.T.track.start, this.car.s), this.furthest) - 4; place(this.car, this.T, Math.max(this.T.track.start - 3, s)); this.penalty += RECOVER_COST; this.recoveries++; this.bad = 0; }
+  recover() { if (this.phase !== 'driving' || (this.time < 4 && this.car.s < this.T.track.start + 15 && Math.abs(this.car.lat) < 4)) return; const s = Math.min(Math.max(this.T.track.start, this.car.s), this.furthest) - 4; place(this.car, this.T, Math.max(this.T.track.start - 3, s), 0, ROLLING); this.penalty += RECOVER_COST; this.recoveries++; this.bad = 0; }
 }

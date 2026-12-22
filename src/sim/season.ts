@@ -43,6 +43,6 @@ export const MEND: Wear = { engine: 26, steering: 14, suspension: 18, body: 12 }
 export const cost = (k: keyof Wear, w: Wear) => Math.ceil(w[k] * MEND[k]);
 /** Spends the service time on the chosen parts, in order; the last one may only be partly mended. */
 export function service(w: Wear, parts: (keyof Wear)[]): Wear { const o = { ...w }; let left = SERVICE; for (const k of parts) { const c = Math.min(left, w[k] * MEND[k]); o[k] = Math.max(0, w[k] - c / MEND[k]); left -= c; } return o; }
-export const medalTimes = (stage: string, car: CarId): [number, number, number] => { const [n, c, e] = TIMES[stage][car]; const gold = e * 1.03, silver = Math.max(c * 1.06, gold * 1.04); return [gold, silver, Math.max(n * 1.14, silver * 1.06)]; };
+export const medalTimes = (stage: string, car: CarId): [number, number, number] => { const [n, c, e] = TIMES[stage][car]; const gold = e * 1.03, silver = Math.max(c * 1.06, gold * 1.04); return [gold, silver, Math.max(n * 1.24, silver * 1.1)]; };
 /** 3 gold, 2 silver, 1 bronze, 0 none. */
 export const medalFor = (stage: string, car: CarId, time: number) => { const m = medalTimes(stage, car); return time <= m[0] ? 3 : time <= m[1] ? 2 : time <= m[2] ? 1 : 0; };

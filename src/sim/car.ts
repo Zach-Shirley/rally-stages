@@ -39,10 +39,11 @@ export const forwardSpeed = (c: CarState) => { const a = axes(c); return -(c.vx 
 function pull(S: CarSpec, rpm: number, boost: number) { const t = rpm / S.peak, shape = t < 1 ? 0.45 + 0.55 * Math.sin((t * Math.PI) / 2) : 1 - 0.42 * ((rpm - S.peak) / (S.redline - S.peak)) ** 2; return S.torque * Math.max(0, shape) * (S.lag ? lerp(0.5, 1, boost) : 1) * smooth(S.redline + 250, S.redline - 50, rpm); }
 
 /** Puts the car on the road, facing along it. */
-export function place(c: CarState, T: Terrain, s: number, lat = 0) {
+export function place(c: CarState, T: Terrain, s: number, lat = 0, v = 0) {
   const p = T.track.point(s, lat), S = CARS[c.spec], a = -p.h; c.px = p.x; c.pz = p.z; c.py = T.height(p.x, p.z) + S.cg + 0.05;
   const e = 1.5, f = T.height(p.x + Math.sin(p.h) * e, p.z - Math.cos(p.h) * e), r = T.height(p.x - Math.sin(p.h) * e, p.z + Math.cos(p.h) * e), pitch = Math.atan2(f - r, 2 * e), cy = Math.cos(a / 2), sy = Math.sin(a / 2), cp = Math.cos(pitch / 2), sp = Math.sin(pitch / 2);
   c.qw = cy * cp; c.qx = cy * sp; c.qy = sy * cp; c.qz = -sy * sp; c.vx = c.vy = c.vz = c.wx = c.wy = c.wz = 0; c.gear = 1; c.rpm = 900; c.steer = 0; c.shift = 0; c.s = s; c.lat = lat; c.air = 0; c.boost = 0; for (const w of c.wheels) { w.spin = 0; w.squash = S.travel * 0.4; w.slip = 0; }
+  if (v) { const R = axes(c); c.vx = -R.bx * v; c.vy = -R.by * v; c.vz = -R.bz * v; for (const w of c.wheels) w.spin = v / S.wheel; }
 }
 
 export function stepCar(c: CarState, T: Terrain, inp: Input, A: Assists): void {
@@ -98,7 +99,7 @@ export function stepCar(c: CarState, T: Terrain, inp: Input, A: Assists): void {
   for (let i = 0; i < 4; i++) {
     const w = c.wheels[i], rear = i > 1, W = S.wheel; let brake = stop * S.brake * (rear ? 1 - S.brakeF : S.brakeF) + (rear ? c.hand * 2600 : 0); const [vf, vs, qx, qy, qz, , dx, dy, dz, ex, ey, ez] = F[i], N = load[i];
     if (w.onGround) {
-      const s = w.surface, grip = s.grip * (1 - s.wet * c.wet) * (w.flat ? 0.62 : 1) * (rear ? S.rear : 1) * (1.06 - 0.06 * clamp(N / ((m * GRAVITY) / 4), 0, 3)), base = Math.max(Math.abs(vf), 2.2); if (A.abs && c.hand < 0.1 && stop > 0.05) brake *= 1 - 0.88 * smooth(0.8, 1.35, w.slip);
+      const s = w.surface, grip = s.grip * (1 - s.wet * c.wet) * (s.id === 'tarmac' ? 1 : 1 + 0.4 * (1 - smooth(3, 10, speed))) /* tyres dig in at walking pace */ * (w.flat ? 0.62 : 1) * (rear ? S.rear : 1) * (1.06 - 0.06 * clamp(N / ((m * GRAVITY) / 4), 0, 3)), base = Math.max(Math.abs(vf), 2.2); if (A.abs && c.hand < 0.1 && stop > 0.05) brake *= 1 - 0.88 * smooth(0.8, 1.35, w.slip);
       const at = (spin: number) => { const a = (spin * W - vf) / base / s.slipX, b = -vs / base / s.slipY, r = Math.hypot(a, b), k = r > 1e-5 ? (grip * N * curve(r, s.slide)) / r : grip * N * 1.65; return [a * k, b * k, r, a]; };
       // The wheel is light and the tyre is stiff, so solve its spin a step ahead
       const f0 = at(w.spin), f1 = at(w.spin + 0.5), stiff = Math.max(0, ((f1[0] - f0[0]) / 0.5) * W); const drag = s.drag * N * W; let spin = w.spin + (dt * (torque[i] - f0[0] * W)) / (J[i] + dt * stiff); const hold = (dt * (brake + drag)) / (J[i] + dt * stiff); spin = toward(spin, 0, hold);
@@ -134,7 +135,7 @@ const SHELL: [number, number, number, number][] = [[-1, 0.05, -1, 1], [1, 0.05, 
 function spinBody(c: CarState, dt: number) { const { qx: x, qy: y, qz: z, qw: w } = c, a = c.wx * dt * 0.5, b = c.wy * dt * 0.5, d = c.wz * dt * 0.5; c.qx = x + w * a + y * d - z * b; c.qy = y + w * b + z * a - x * d; c.qz = z + w * d + x * b - y * a; c.qw = w - x * a - y * b - z * d; const l = 1 / Math.hypot(c.qx, c.qy, c.qz, c.qw); c.qx *= l; c.qy *= l; c.qz *= l; c.qw *= l; }
 /** Damage from a knock of size `k` at a place on the car. */
 function hurt(c: CarState, k: number, x: number, y: number, z: number) {
-  if (k <= 0) return; const D = c.damage, S = CARS[c.spec]; k = Math.min(k, 0.4); D.body = Math.min(1, D.body + k); c.hit = Math.max(c.hit, Math.min(1, k * 5)); if (z < -S.size[2] * 0.25) { D.engine = Math.min(1, D.engine + k * 0.7); D.steering = Math.min(1, D.steering + k * 0.55); } else D.suspension = Math.min(1, D.suspension + k * 0.45);
+  if (k <= 0) return; const D = c.damage, S = CARS[c.spec]; k = Math.min(k, 0.4); D.body = Math.min(1, D.body + k); c.hit = Math.max(c.hit, Math.min(1, k * 5)); if (z < -S.size[2] * 0.25) { D.engine = Math.min(1, D.engine + k * 0.42); D.steering = Math.min(1, D.steering + k * 0.36); } else D.suspension = Math.min(1, D.suspension + k * 0.45);
   const near = D.dents.find((q) => Math.hypot(q.x - x, q.y - y, q.z - z) < 0.5); if (near) near.d = Math.min(0.42, near.d + k * 0.5); else if (D.dents.length < 14) D.dents.push({ x, y, z, d: Math.min(0.42, k * 1.2) });
 }
 /** Trees, walls and rails: a flat box against circles and lines. */
