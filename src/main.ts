@@ -49,7 +49,7 @@ class Game {
   }
   /** Behind the menus, the computer drives the stage for the roadside cameras. */
   private attract(screen: string) {
-    const T = this.terrain!, w = this.stage.weather; this.run = null; this.tape = null; this.view.setGhost(null); const car = this.save.data.car; this.demo = new Run(T, car, w, 0); this.demo.car.s = T.track.start; this.pilot = new Driver(T, this.demo.car, SKILLS.club, Math.floor(performance.now()) % 97, w.wet); this.view.setCar(car, this.save.data.livery[car] ?? 0); this.view.mode = 'tv'; this.show = this.demo.car; this.sound.setCar(car); this.view.cut(); this.state = 'menu'; this.controls.driving = false; this.go(screen);
+    const T = this.terrain!, w = this.stage.weather; this.run = null; this.tape = null; this.view.setGhost(null); const car = this.save.data.car; this.demo = new Run(T, car, w, 0); place(this.demo.car, T, T.track.start + 95); this.pilot = new Driver(T, this.demo.car, SKILLS.club, Math.floor(performance.now()) % 97, w.wet); this.view.setCar(car, this.save.data.livery[car] ?? 0); this.view.mode = 'tv'; this.show = this.demo.car; this.sound.setCar(car); this.view.cut(); this.state = 'menu'; this.controls.driving = false; this.go(screen);
   }
   private demo: Run | null = null;
   private drive(S: Stage, season: boolean) {
@@ -62,10 +62,10 @@ class Game {
   private resume() { this.state = 'drive'; this.controls.release(); this.controls.driving = true; this.menu.innerHTML = ''; q('#hud').hidden = q('#corner').hidden = false; q('#touch').hidden = !matchMedia('(pointer: coarse)').matches; this.view.renderer.domElement.classList.remove('dim'); this.view.mode = CAMS[this.save.data.camera] ?? 'chase'; this.settled = 0; }
   private pause() { if (this.state !== 'drive') return; this.state = 'paused'; this.sound.hush(); this.controls.driving = false; this.controls.release(); q('#touch').hidden = q('#corner').hidden = true; this.put(M.pause(this.seasonDrive, this.stage)); }
   // --- Screens
-  private put(html: string) { this.menu.innerHTML = html; this.menu.className = this.state; this.view.renderer.domElement.classList.toggle('dim', html.includes('class="box')); const find = (s: string) => this.menu.querySelector<HTMLElement>(s), f = find('.go') ?? find('.on') ?? find('button'); f?.focus({ preventScroll: true }); this.menu.querySelector('.row.on')?.scrollIntoView({ block: 'nearest' }); }
+  private put(html: string) { this.menu.innerHTML = html; this.menu.className = 'at-' + this.state + (html.includes('class="home') ? ' first' : ''); this.view.renderer.domElement.classList.toggle('dim', html.includes('class="box') && this.state !== 'result'); const find = (s: string) => this.menu.querySelector<HTMLElement>(s), f = find('.go') ?? find('.on') ?? find('button'); f?.focus({ preventScroll: true }); this.menu.querySelector('.row.on')?.scrollIntoView({ block: 'nearest' }); }
   go(screen: string) {
     const s = this.save, k = s.data.season; this.screen = screen; if (this.state === 'menu') this.sound.music(true);
-    if (screen === 'home') this.put(M.home(s)); else if (screen === 'stages') this.put(M.stages(s, this.pick)); else if (screen === 'garage') { this.look ??= { car: s.data.car, livery: s.data.livery[s.data.car] ?? 0, from: 'home' }; this.put(M.garage(s, this.look.car, this.look.livery, this.look.from)); } else if (screen === 'settings') this.put(M.settings(s, this.back)); else if (screen === 'season') this.put(k && !k.done ? M.seasonHub(k) : M.seasonStart(s, this.level)); else if (screen === 'service' && k) this.put(M.serviceScreen(k, this.parts)); else if (screen === 'rally' && k) this.put(M.rallyEnd(k)); else if (screen === 'finale' && k) this.put(M.finale(k)); else if (screen === 'result' && this.outcome) this.put(M.result(this.outcome));
+    if (screen === 'season' && k?.stop && !k.done) { this.parts = []; screen = this.screen = 'service'; } if (screen === 'home') this.put(M.home(s)); else if (screen === 'stages') this.put(M.stages(s, this.pick)); else if (screen === 'garage') { this.look ??= { car: s.data.car, livery: s.data.livery[s.data.car] ?? 0, from: 'home' }; this.put(M.garage(s, this.look.car, this.look.livery, this.look.from)); } else if (screen === 'settings') this.put(M.settings(s, this.back)); else if (screen === 'season') this.put(k && !k.done ? M.seasonHub(k) : M.seasonStart(s, this.level)); else if (screen === 'service' && k) this.put(M.serviceScreen(k, this.parts)); else if (screen === 'rally' && k) this.put(M.rallyEnd(k)); else if (screen === 'finale' && k) this.put(M.finale(k)); else if (screen === 'result' && this.outcome) this.put(M.result(this.outcome));
   }
   private leave(screen: string) { q('#hud').hidden = q('#corner').hidden = q('#touch').hidden = true; this.view.renderer.domElement.classList.remove('dim'); this.attract(screen); }
   tell(text: string, sec: number) { const n = q('#note'); n.textContent = text; n.classList.add('on'); clearTimeout(this.noteT); this.noteT = window.setTimeout(() => n.classList.remove('on'), sec * 1000); }
@@ -93,7 +93,7 @@ class Game {
       case 'driveseason': this.drive(stageOf(D.season!), true); break;
       case 'continue': if (this.outcome?.ended) this.leave('rally'); else { this.parts = []; this.leave('service'); } break;
       case 'mend': { const k = b as keyof Wear; this.parts = this.parts.includes(k) ? this.parts.filter((p) => p !== k) : [...this.parts, k]; this.go('service'); break; }
-      case 'serviced': D.season!.wear = service(D.season!.wear, this.parts); this.parts = []; this.save.store(); this.go('season'); break;
+      case 'serviced': D.season!.wear = service(D.season!.wear, this.parts); D.season!.stop = false; this.parts = []; this.save.store(); this.go('season'); break;
       case 'resume': this.resume(); break;
       case 'retry': this.stopReplay(); this.begin(); break;
       case 'quit': this.leave(this.seasonDrive ? 'season' : 'stages'); break;
@@ -101,7 +101,7 @@ class Game {
       case 'camera': this.camera(); break;
       case 'mute': this.sound.muted = !this.sound.muted; this.apply(); this.sound.level(); break;
       case 'replay': this.startReplay(); break;
-      case 'endreplay': this.stopReplay(); this.state = 'result'; this.go('result'); break;
+      case 'endreplay': this.stopReplay(); this.state = 'result'; this.view.mode = 'free'; this.view.photo = { yaw: 2.3, pitch: 0.12, dist: 7, fov: 40 }; this.view.cut(); this.go('result'); break;
       case 'play': this.replaying = !this.replaying; q('[data-do=play]').textContent = this.replaying ? 'Pause' : 'Play'; break;
       case 'slow': this.replayRate = { 1: 0.5, 0.5: 0.25, 0.25: 1 }[this.replayRate] ?? 1; q('[data-do=slow]').textContent = `${this.replayRate}×`; break;
       case 'cam': this.replayCam = (this.replayCam + 1) % 4; this.setReplayCam(); break;
@@ -115,7 +115,7 @@ class Game {
     const s = this.state; if (a === 'mute') return this.act('mute'); if (s === 'loading') return;
     if (s === 'drive') { if (a === 'pause') this.pause(); if (a === 'camera') this.camera(); if (a === 'photo') this.photo(); if (a === 'recover' && this.run?.phase === 'driving') this.recover(); if (a === 'restart' && !this.seasonDrive) this.begin(); return; }
     if (s === 'photo') { if (a === 'pause' || a === 'back' || a === 'photo') this.endPhoto(); if (a === 'left') this.view.photo.yaw -= 0.12; if (a === 'right') this.view.photo.yaw += 0.12; if (a === 'up') this.zoom(0.92); if (a === 'down') this.zoom(1.09); return; }
-    if (a === 'pause' || a === 'back') { if (s === 'replay') return this.act('endreplay'); if (s === 'paused') return this.screen === 'settings' && this.menu.querySelector('.set') ? ((this.screen = 'home'), this.act('pausemenu')) : this.act('resume'); const b = this.menu.querySelector<HTMLElement>('.back'); if (b) this.act(b.dataset.do!); return; }
+    if (a === 'restart' && s === 'result' && !this.seasonDrive) return this.act('retry'); if (a === 'pause' || a === 'back') { if (s === 'replay') return this.act('endreplay'); if (s === 'paused') return this.screen === 'settings' && this.menu.querySelector('.set') ? ((this.screen = 'home'), this.act('pausemenu')) : this.act('resume'); const b = this.menu.querySelector<HTMLElement>('.back'); if (b) this.act(b.dataset.do!); return; }
     if (a === 'camera' && s === 'replay') return this.act('cam'); if (a === 'photo' && s === 'replay') return this.photo(); if (a === 'ok') { (document.activeElement as HTMLElement | null)?.click?.(); return; } if (a === 'up' || a === 'down' || a === 'left' || a === 'right') this.move(a);
   }
   /** Moves the highlight to the nearest button in that direction. */
@@ -141,8 +141,8 @@ class Game {
     let moving = 0; const s = this.state;
     if (s === 'menu' && this.demo) { moving = dt; this.view.shift = this.view.mode === 'free' ? 0.2 : 0; if (this.pilot) { this.demo.advance(dt, this.pilot.drive(this.demo.car, dt), HELP.full.a); if (this.demo.phase === 'finished' || this.demo.time > 600) this.attract(this.screen); } else this.view.photo.yaw += dt * 0.12; }
     else if (s === 'drive' && this.run) { this.view.shift = 0; this.driving(dt, now); moving = dt; }
-    else if (s === 'result' && this.run) { this.run.advance(dt, IDLE, this.assists); moving = dt; }
-    else if (s === 'replay' && this.tape) { if (this.replaying) { moving = dt * this.replayRate; this.replayAt += moving; if (this.replayAt >= this.tape.length) { this.replayAt = 0; this.view.cut(); this.view.fx?.clear(); } } this.tape.show(this.show, this.replayAt, moving); const r = this.menu.querySelector<HTMLInputElement>('input'); if (r && document.activeElement !== r) r.value = String(this.replayAt); else if (r && this.replaying) r.value = String(this.replayAt); }
+    else if (s === 'result' && this.run) { this.run.advance(dt, IDLE, this.assists); moving = dt; this.view.photo.yaw += dt * 0.09; this.view.shift = 0.2; }
+    else if (s === 'replay' && this.tape) { this.view.shift = 0; if (this.replaying) { moving = dt * this.replayRate; this.replayAt += moving; if (this.replayAt >= this.tape.length) { this.replayAt = 0; this.view.cut(); this.view.fx?.clear(); } } this.tape.show(this.show, this.replayAt, moving); const r = this.menu.querySelector<HTMLInputElement>('input'); if (r && document.activeElement !== r) r.value = String(this.replayAt); else if (r && this.replaying) r.value = String(this.replayAt); }
     this.sound.update(this.show, dt, s === 'drive' || s === 'result' ? 1 : s === 'replay' ? (this.replaying ? 0.8 : 0) : 0, this.stage.weather); this.view.frame(this.show, moving, dt);
   }
   private driving(dt: number, now: number) {
@@ -158,7 +158,7 @@ class Game {
   private reference(n: number): number | null { const k = this.save.data.season; if (this.seasonDrive && k) return (Math.min(...rivalTimes(k)) * (n + 1)) / 3; return this.save.data.best[this.stage.id]?.[this.car]?.splits[n] ?? null; }
   private finish() {
     const r = this.run!, k = this.seasonDrive ? this.save.data.season : null, before = this.save.data.best[this.stage.id]?.[this.car]?.time ?? null, f = this.save.finish(this.stage.id, this.car, r.total, r.splits, this.tape!.pack()); let rows: M.Outcome['rows'] = [], ended = false; if (k) { const t = rivalTimes(k); rows = [{ name: 'You', time: r.total, me: true, color: '#1f2f55' }, ...RIVALS.map((q, i) => ({ name: q.name, time: t[i], me: false, color: q.color }))].sort((a, b) => a.time - b.time); const { engine, steering, suspension, body } = r.car.damage; ended = finishLeg(k, r.total, { engine, steering, suspension, body }); if (k.done) { const p = standings(k).indexOf(0) + 1; this.save.data.titles[k.level] = Math.min(this.save.data.titles[k.level] ?? 9, p); } this.save.store(); }
-    this.outcome = { S: this.stage, car: this.car, time: r.total, penalty: r.penalty, splits: r.splits, medal: f.medal, record: f.record, before, opened: f.opened, season: k, rows, ended }; this.controls.driving = false; this.state = 'result'; q('#touch').hidden = q('#corner').hidden = q('#hud').hidden = true; this.view.mode = 'tv'; this.view.cut(); this.go('result'); if (this.save.works === false) this.tell('This browser did not save that time.', 4);
+    this.outcome = { S: this.stage, car: this.car, time: r.total, penalty: r.penalty, splits: r.splits, medal: f.medal, record: f.record, before, opened: f.opened, season: k, rows, ended }; this.controls.driving = false; this.state = 'result'; q('#touch').hidden = q('#corner').hidden = q('#hud').hidden = true; this.view.mode = 'free'; this.view.photo = { yaw: 2.3, pitch: 0.12, dist: 7, fov: 40 }; this.view.cut(); this.go('result'); if (this.save.works === false) this.tell('This browser did not save that time.', 4);
   }
   /** For tests: moves the game on without waiting. */
   skip(sec: number) { const n = Math.round(sec * 60); for (let i = 0; i < n && this.state === 'drive'; i++) { this.driving(1 / 60, performance.now()); if (n - i < 150) this.view.warp(this.show, 1 / 60); } this.view.cut(); }

@@ -59,9 +59,9 @@ export const STAGES: Stage[] = [
   },
   {
     id: 'cairn', name: 'Cairn Road', region: 'moor', blurb: 'Tarmac, gravel and mud over blind crests, in morning mist. Everything at once.', heading: -1.4, seed: 67, weather: { hour: 7.4, rain: 0, snow: 0, fog: 0.62, wet: 0.35, cloud: 0.5 },
-    road: `=tarmac s190 L30/140 s80+1 R45/90 s120 L70/52 R35/110 s100+1.2 R25/200 =gravel s70 L60/58 s90 R95/30 s60 L40/85 s130j1 R50/75 L45/70 =mud s80 L110/24
-      s70 R40/80 s60 =gravel R70/44 s110-0.8 L30/140 =tarmac s120+1.1 R55/80 s70 L85/40 R30/130 s150+1 L50/90 s80 R155/16 s110 L40/110 s240`,
-    walls: [wall('stone', -1, 110, 420, 3.9), wall('stone', 1, 520, 760, 3.9), wall('stone', -1, 2250, 2480, 3.9)],
+    road: `=tarmac s190 L30/140 s90+0.7 R45/100 s120 L70/52 R35/110 s100+0.8 R25/200 s40 =gravel s70 L60/58 s90 R95/30 s60 L40/85 s130j1 R50/75 L45/70 =mud s80 L110/24
+      s70 R40/80 s60 =gravel R70/44 s110-0.8 L30/140 =tarmac s130+0.7 R55/90 s70 L85/40 R30/130 s150+0.5 L50/90 s80 R155/16 s110 L40/110 s240`,
+    walls: [wall('stone', -1, 110, 420, 3.9), wall('stone', 1, 520, 760, 3.9), wall('stone', -1, 2250, 2480, 3.9), wall('rail', 1, 3165, 3260, 4.6)],
   },
 ];
 function landOf(S: Stage, t: Track): Region {

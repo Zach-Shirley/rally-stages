@@ -7,8 +7,8 @@ import { TIMES } from './times.ts';
 
 export type Level = 'relaxed' | 'close' | 'fierce';
 export const LEVELS: Record<Level, { name: string; note: string; pace: number }> = {
-  relaxed: { name: 'Relaxed', note: 'Rivals leave you room to make mistakes.', pace: 1.2 },
-  close: { name: 'Close', note: 'A clean run puts you near the front.', pace: 1.07 },
+  relaxed: { name: 'Relaxed', note: 'Rivals leave you room to make mistakes.', pace: 1.16 },
+  close: { name: 'Close', note: 'A clean run puts you near the front.', pace: 1.03 },
   fierce: { name: 'Fierce', note: 'You will need to be quick everywhere.', pace: 0.985 },
 };
 export interface Rival { name: string; team: string; color: string; /** Small numbers are faster. */ pace: number; steady: number; loves: RegionId; hates: RegionId }
@@ -24,7 +24,7 @@ export const RIVALS: Rival[] = [
 export const POINTS = [25, 18, 15, 12, 10, 8, 6, 4];
 export const ROUNDS: { region: RegionId; stages: string[] }[] = (['forest', 'coast', 'moor', 'desert', 'snow'] as RegionId[]).map((region) => ({ region, stages: STAGES.filter((s) => s.region === region).map((s) => s.id) }));
 export interface Wear { engine: number; steering: number; suspension: number; body: number }
-export interface Season { seed: number; car: CarId; livery: number; level: Level; /** Which rally, and which of its two stages comes next. */ round: number; leg: number; wear: Wear; /** This rally's stage times: the player first, then the rivals. */ times: number[][]; points: number[]; history: { region: RegionId; order: number[]; totals: number[] }[]; done: boolean }
+export interface Season { seed: number; car: CarId; livery: number; level: Level; /** Which rally, and which of its two stages comes next. */ round: number; leg: number; wear: Wear; /** This rally's stage times: the player first, then the rivals. */ times: number[][]; points: number[]; history: { region: RegionId; order: number[]; totals: number[] }[]; done: boolean; /** The car is waiting at service. */ stop?: boolean }
 export const newSeason = (car: CarId, livery: number, level: Level, seed: number): Season => ({ seed, car, livery, level, round: 0, leg: 0, wear: fresh(), times: [], points: Array(8).fill(0), history: [], done: false });
 export const fresh = (): Wear => ({ engine: 0, steering: 0, suspension: 0, body: 0 });
 export const stageOf = (s: Season) => STAGES.find((q) => q.id === ROUNDS[s.round].stages[s.leg])!;
@@ -34,7 +34,7 @@ export function rivalTimes(s: Season): number[] {
 }
 /** Adds a finished stage. Returns true when it ended the rally. */
 export function finishLeg(s: Season, time: number, wear: Wear): boolean {
-  s.times.push([time, ...rivalTimes(s)]); s.wear = { ...wear }; if (s.leg + 1 < ROUNDS[s.round].stages.length) { s.leg++; return false; }
+  s.times.push([time, ...rivalTimes(s)]); s.wear = { ...wear }; if (s.leg + 1 < ROUNDS[s.round].stages.length) { s.leg++; s.stop = true; return false; }
   const totals = s.times[0].map((_, i) => s.times.reduce((a, l) => a + l[i], 0)), order = totals.map((_, i) => i).sort((a, b) => totals[a] - totals[b]); order.forEach((who, place) => { s.points[who] += POINTS[place]; }); s.history.push({ region: ROUNDS[s.round].region, order, totals }); s.times = []; s.leg = 0; s.wear = fresh(); if (s.round + 1 < ROUNDS.length) s.round++; else s.done = true; return true;
 }
 export const standings = (s: Season) => s.points.map((_, i) => i).sort((a, b) => s.points[b] - s.points[a] || a - b);
@@ -43,6 +43,6 @@ export const MEND: Wear = { engine: 26, steering: 14, suspension: 18, body: 12 }
 export const cost = (k: keyof Wear, w: Wear) => Math.ceil(w[k] * MEND[k]);
 /** Spends the service time on the chosen parts, in order; the last one may only be partly mended. */
 export function service(w: Wear, parts: (keyof Wear)[]): Wear { const o = { ...w }; let left = SERVICE; for (const k of parts) { const c = Math.min(left, w[k] * MEND[k]); o[k] = Math.max(0, w[k] - c / MEND[k]); left -= c; } return o; }
-export const medalTimes = (stage: string, car: CarId): [number, number, number] => { const [n, c, e] = TIMES[stage][car]; return [e * 1.03, c * 1.06, n * 1.14]; };
+export const medalTimes = (stage: string, car: CarId): [number, number, number] => { const [n, c, e] = TIMES[stage][car]; const gold = e * 1.03, silver = Math.max(c * 1.06, gold * 1.04); return [gold, silver, Math.max(n * 1.14, silver * 1.06)]; };
 /** 3 gold, 2 silver, 1 bronze, 0 none. */
 export const medalFor = (stage: string, car: CarId, time: number) => { const m = medalTimes(stage, car); return time <= m[0] ? 3 : time <= m[1] ? 2 : time <= m[2] ? 1 : 0; };
