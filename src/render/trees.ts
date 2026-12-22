@@ -1,6 +1,7 @@
 // Trees and grass. Near trees are leafy cards with shadows; far ones are simple painted shapes.
 import * as THREE from 'three';
-import { clamp, rng } from '../sim/math.ts';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { clamp, rng, wrap } from '../sim/math.ts';
 import type { RegionId } from '../sim/regions.ts';
 import { TILE, type Terrain, type Tree } from '../sim/terrain.ts';
 import { PAINT } from './ground.ts';
@@ -34,7 +35,7 @@ class Leafy {
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('aBark', new THREE.Float32BufferAttribute(this.bark, 1));
-    return g;
+    return mergeVertices(g); // shared corners are then worked out once
   }
   solid(g: THREE.BufferGeometry, bark: number, shade: (x: number, y: number, z: number) => number) {
     const q = g.index ? g.toNonIndexed() : g,
@@ -129,7 +130,7 @@ function leafy(balls: Ball[], trunk: (L: Leafy) => void, cards: number, size: nu
     vol = balls.reduce((a, b) => a + b[3] * b[4], 0);
   for (const b of balls) {
     N.puff(b, Math.max(5, Math.round((cards * b[3] * b[4]) / vol)), size, r, mid, low, high);
-    const g = new THREE.IcosahedronGeometry(1, b[3] * b[4] > big * 0.62 ? 1 : 0),
+    const g = new THREE.IcosahedronGeometry(1, b[3] * b[4] > big * 0.94 ? 1 : 0),
       p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const q = Math.sin(p.getX(i) * 9.1 + b[0] * 3) * Math.cos(p.getZ(i) * 8.3 + p.getY(i) * 7.7) * 0.13 + 1.02;
@@ -532,6 +533,7 @@ export class TreeView {
   group = new THREE.Group();
   near = 120;
   far = 1000;
+  /** Groups of trees centred past this use the plainest shapes. */ simple = 230;
   private near1: THREE.InstancedMesh[] = [];
   private chunks: { m: THREE.InstancedMesh; x: number; z: number; k: Kind }[] = [];
   private cells = new Map<number, number[]>();
@@ -542,6 +544,8 @@ export class TreeView {
   private uNear = { value: new THREE.Vector3() };
   private last = new THREE.Vector3(1e9, 0, 0);
   private lastR = 0;
+  private lastYaw = 9;
+  /** How many of each kind, first in the list, can throw a shadow into the picture. */ private casts: number[] = [];
   private textures: THREE.Texture[] = [];
   /** For each kind: the crown's middle height, half height and half width before scaling. */ private crowns: [
     number,
@@ -652,7 +656,15 @@ export class TreeView {
       o.castShadow = o.receiveShadow = true;
       o.frustumCulled = false;
       o.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(900 * 3), 3);
-      this.near1.push(o);
+      const i = this.near1.push(o) - 1;
+      let all = 0;
+      o.onBeforeShadow = () => {
+        all = o.count;
+        o.count = this.casts[i] ?? all;
+      };
+      o.onAfterShadow = () => {
+        o.count = all;
+      };
       this.group.add(o);
     }
     const farMat = [mat(false, false), mat(true, false)];
@@ -688,19 +700,43 @@ export class TreeView {
         }
     return false;
   }
-  update(p: THREE.Vector3) {
+  /** `yaw` is where the camera looks and `half` how far it sees to each side. Detailed trees behind it are left out, except those between the sun and the shadowed square, `reach` metres each way. */
+  update(p: THREE.Vector3, yaw: number, half: number, sun: THREE.Vector3, reach: number) {
     for (const c of this.chunks) {
       const d = Math.hypot(c.x - p.x, c.z - p.z);
       c.m.visible = d < this.far + 180;
-      c.m.geometry = d < 230 || !c.k.tiny ? c.k.far : c.k.tiny;
+      c.m.geometry = d < this.simple || !c.k.tiny ? c.k.far : c.k.tiny;
     }
-    if (Math.hypot(p.x - this.last.x, p.z - this.last.z) < 7 && this.lastR === this.near) return;
+    if (
+      Math.hypot(p.x - this.last.x, p.z - this.last.z) < 7 &&
+      this.lastR === this.near &&
+      Math.abs(wrap(yaw - this.lastYaw)) < 0.16
+    )
+      return;
+    this.lastYaw = yaw;
+    const vx = Math.sin(yaw),
+      vz = -Math.cos(yaw),
+      edge = Math.cos(Math.min(3.1, half + 0.3)),
+      flat = Math.hypot(sun.x, sun.z),
+      sx = sun.x / flat,
+      sz = sun.z / flat,
+      lit = [p.x + vx * 24, p.y, p.z + vz * 24];
     this.last.copy(p);
     this.lastR = this.near;
     let R = this.near;
     const trees = this.T.trees;
     for (let tries = 0; tries < 6; tries++) {
-      const n = this.near1.map(() => 0);
+      const n = this.near1.map(() => 0),
+        rest: number[] = [],
+        put = (t: number) => {
+          const k = this.kindOf[t],
+            o = this.near1[k];
+          if (n[k] >= 900) return false;
+          (o.instanceMatrix.array as Float32Array).set(this.mats.subarray(t * 16, t * 16 + 16), n[k] * 16);
+          (o.instanceColor!.array as Float32Array).set(this.tints.subarray(t * 3, t * 3 + 3), n[k] * 3);
+          n[k]++;
+          return true;
+        };
       let full = false;
       const c = Math.ceil(R / CELL),
         i0 = Math.floor(p.x / CELL),
@@ -711,26 +747,40 @@ export class TreeView {
           if (l)
             for (const t of l) {
               const T = trees[t];
-              if (Math.hypot(T.x - p.x, T.z - p.z) >= R) continue;
-              const k = this.kindOf[t],
-                o = this.near1[k];
-              if (n[k] >= 900) {
+              const dx = T.x - p.x,
+                dz = T.z - p.z,
+                d = Math.hypot(dx, dz);
+              if (d >= R) continue;
+              // Where the tree stands as seen from the sun, against the square that gets shadows
+              const ex = T.x - lit[0],
+                ez = T.z - lit[2],
+                ey = T.y - lit[1],
+                side = ex * sz - ez * sx,
+                rise = ey * flat - (ex * sx + ez * sz) * sun.y;
+              if (Math.abs(side) > reach + 22 || rise > reach + 18 || rise < -reach - 34) {
+                if (d < 12 || dx * vx + dz * vz > edge * d) rest.push(t);
+                continue;
+              }
+              if (!put(t)) {
                 full = true;
                 break;
               }
-              (o.instanceMatrix.array as Float32Array).set(this.mats.subarray(t * 16, t * 16 + 16), n[k] * 16);
-              (o.instanceColor!.array as Float32Array).set(this.tints.subarray(t * 3, t * 3 + 3), n[k] * 3);
-              n[k]++;
             }
         }
+      this.casts = [...n];
+      if (!full) for (const t of rest) if (!put(t)) full = true;
       if (full) {
         R *= 0.82;
         continue;
       }
       this.near1.forEach((o, k) => {
         o.count = n[k];
-        o.instanceMatrix.needsUpdate = true;
-        o.instanceColor!.needsUpdate = true;
+        for (const a of [o.instanceMatrix, o.instanceColor!]) {
+          a.clearUpdateRanges();
+          a.addUpdateRange(0, n[k] * a.itemSize);
+          a.needsUpdate = true;
+        }
+        o.visible = n[k] > 0;
       });
       break;
     }
@@ -754,6 +804,7 @@ export class Grass {
   private a: THREE.InstancedBufferAttribute;
   private last = new THREE.Vector3(1e9, 0, 0);
   radius = 42;
+  private lastYaw = 9;
   private max = 9000;
   private step: number;
   private tall: number;
@@ -798,6 +849,10 @@ export class Grass {
         3,
       ),
     );
+    const one = mergeVertices(this.g as THREE.BufferGeometry);
+    this.g.setAttribute('position', one.attributes.position);
+    this.g.setAttribute('normal', one.attributes.normal);
+    this.g.setIndex(one.index);
     this.a = new THREE.InstancedBufferAttribute(new Float32Array(this.max * 4), 4);
     this.a.setUsage(THREE.DynamicDrawUsage);
     this.g.setAttribute('aAt', this.a);
@@ -827,11 +882,16 @@ export class Grass {
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
   }
-  update(p: THREE.Vector3) {
+  update(p: THREE.Vector3, yaw: number, half: number) {
     this.mesh.visible = this.radius > 0;
-    if (!this.radius || Math.hypot(p.x - this.last.x, p.z - this.last.z) < 5) return;
+    if (!this.radius || (Math.hypot(p.x - this.last.x, p.z - this.last.z) < 5 && Math.abs(wrap(yaw - this.lastYaw)) < 0.16))
+      return;
+    this.lastYaw = yaw;
     this.last.copy(p);
-    const R = this.radius,
+    const vx = Math.sin(yaw),
+      vz = -Math.cos(yaw),
+      edge = Math.cos(Math.min(3.1, half + 0.3)),
+      R = this.radius,
       S = this.step,
       d = this.a.array as Float32Array;
     let n = 0;
@@ -849,7 +909,10 @@ export class Grass {
         if (c > this.odds) continue;
         const x = (i + a) * S,
           z = (j + b) * S;
-        if ((x - p.x) ** 2 + (z - p.z) ** 2 > R * R || n >= this.max) continue;
+        const dx = x - p.x,
+          dz = z - p.z,
+          far = Math.hypot(dx, dz);
+        if (far > R || n >= this.max || (far > 9 && dx * vx + dz * vz < edge * far)) continue;
         const t = this.T.tileAt(x, z);
         if (!t) continue;
         const u = Math.min(TILE, Math.round(x - t.ix * TILE)),

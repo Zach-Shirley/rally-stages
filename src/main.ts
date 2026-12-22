@@ -70,14 +70,12 @@ class Game {
   private parts: (keyof Wear)[] = [];
   private back = 'home';
   private last = 0;
-  private frames = 0;
-  private spent = 0;
-  private step = 1;
+  /** The best level of detail Auto starts from. */ private most = matchMedia('(pointer: coarse)').matches ? 1 : 2;
+  private step = this.most;
   private locked = false;
   private lostAt = 0;
   private wrongSide = 0;
   private finishAt = 0;
-  private settled = 0;
   private splitN = 0;
   /** Set by tests to drive with the computer. */ robot: Driver | null = null;
   constructor() {
@@ -142,29 +140,18 @@ class Game {
       this.step = LEVEL_NAMES.indexOf(s.quality);
       this.locked = true;
     } else this.locked = false;
-    this.view.setQuality(QUALITY[LEVEL_NAMES[this.step]]);
+    this.view.setQuality(QUALITY[LEVEL_NAMES[this.step]], !this.locked);
     q('[data-do=mute]').textContent = this.sound.muted ? 'Sound off' : 'Sound on';
   }
-  /** Automatic graphics: watch the frame time, step down quickly and up carefully. */
+  /** Automatic graphics: the view changes its picture size first; only when that is not enough does it lose detail. */
   private pace(ms: number) {
     if (this.locked || this.state === 'loading' || document.hidden) return;
-    if (++this.settled < 40) return;
-    this.spent += ms;
-    if (++this.frames < 100) return;
-    const avg = this.spent / this.frames;
-    this.spent = this.frames = 0;
-    if (avg > 25 && this.step > 0) {
-      this.step--;
-      this.locked = this.step === 0;
-      this.view.setQuality(QUALITY[LEVEL_NAMES[this.step]]);
-      this.settled = 0;
-      if (this.tried) this.locked = true;
-    } else if (avg < 17.6 && this.step < 2 && !this.tried) {
-      this.tried = true;
-      this.step++;
-      this.view.setQuality(QUALITY[LEVEL_NAMES[this.step]]);
-      this.settled = 0;
-    }
+    const n = this.view.pace(ms);
+    if (n < 0 && this.step > 0) this.tried = true;
+    else if (n > 0 && this.step < 2 && !this.tried) this.tried = true;
+    else return;
+    this.step += n;
+    this.view.setQuality(QUALITY[LEVEL_NAMES[this.step]], true);
   }
   private tried = false;
   // --- Loading and starting
@@ -187,12 +174,15 @@ class Game {
             this.terrain = null;
             this.terrain = buildStage(S);
             this.view.load(S, this.terrain);
+            // Each stage gets a new chance at one more level of detail
+            if (!this.locked && this.step < this.most) this.view.setQuality(QUALITY[LEVEL_NAMES[++this.step]], true);
+            this.view.calm(true);
           }
           then();
           this.view.frame(this.show, 0, 0.001);
           setTimeout(() => {
             L.className = '';
-            this.settled = 0;
+            this.view.calm();
           }, 60);
         }, 20),
       ),
@@ -270,7 +260,7 @@ class Game {
     q('#touch').hidden = !matchMedia('(pointer: coarse)').matches;
     this.view.renderer.domElement.classList.remove('dim');
     this.view.mode = CAMS[this.save.data.camera] ?? 'chase';
-    this.settled = 0;
+    this.view.calm();
   }
   private pause() {
     if (this.state !== 'drive') return;

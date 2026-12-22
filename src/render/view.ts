@@ -28,6 +28,8 @@ export const QUALITY: Record<'low' | 'medium' | 'high', Quality> = {
   medium: { shadow: 2048, trees: 80, far: 850, grass: 30, scale: 1, dust: 0.8, detail: 0.85 },
   high: { shadow: 2048, trees: 125, far: 1250, grass: 42, scale: 1.5, dust: 1, detail: 1.2 },
 };
+/** Half the width of the square around the car that gets shadows. */
+const SHADE = 52;
 export class View {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -61,8 +63,36 @@ export class View {
   private camY = 0;
   private dirt = 0;
   private noise: THREE.DataTexture;
+  // Everything is drawn into `sheet` and then copied to the screen, so the edge smoothing can suit the graphics chip
+  private sheet: THREE.WebGLRenderTarget | null = null;
+  private samples = 4;
+  private copyCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private copy = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      uniforms: { t: { value: null } },
+      vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'varying vec2 u; uniform sampler2D t; void main() { gl_FragColor = vec4(texture2D(t, u).rgb, 1.0); }',
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  /** Automatic graphics: `pace` changes the number of pixels drawn to hold the frame rate. */ private auto = false;
+  private px = 1e9;
+  private roof = 1e9;
+  private lap: number[] = [];
+  private skip = 60;
+  private good = 0;
+  private small = false;
   constructor(canvas: HTMLCanvasElement) {
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
+    const gl = r.getContext(),
+      e = gl.getExtension('WEBGL_debug_renderer_info'),
+      chip = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    this.small =
+      !/nvidia|geforce|rtx|radeon rx|\barc\b/i.test(chip) &&
+      /intel|uhd|iris|radeon(\(tm\))? (vega \d+ )?graphics|mali|adreno|swiftshader|llvmpipe|basic render/i.test(chip);
     r.toneMapping = THREE.NeutralToneMapping;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
@@ -79,36 +109,108 @@ export class View {
     this.scene.add(this.sun, this.sun.target, this.sky, this.dome);
     this.setQuality(QUALITY.high);
   }
-  setQuality(q: Quality) {
+  setQuality(q: Quality, auto = false) {
+    if (q !== this.quality || auto !== this.auto || !this.sheet) {
+      this.px = auto ? (this.small ? 1.25e6 : 2.6e6) : 1e9;
+      this.roof = 1e9;
+      this.good = this.lap.length = 0;
+      this.skip = 60;
+    }
+    this.auto = auto;
     this.quality = q;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.scale));
+    this.samples = this.small || q === QUALITY.low ? 2 : 4;
     this.resize();
-    if (this.sun.shadow.mapSize.x !== q.shadow) {
-      this.sun.shadow.mapSize.set(q.shadow, q.shadow);
+    const map = auto && this.small ? Math.min(q.shadow, 1536) : q.shadow;
+    if (this.sun.shadow.mapSize.x !== map) {
+      this.sun.shadow.mapSize.set(map, map);
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
     }
     this.tune();
   }
   private tune() {
-    const q = this.quality;
+    const q = this.quality,
+      less = this.auto && this.small; // built-in graphics on Auto: detail closer in, so the picture need not shrink as much
     if (this.trees) {
-      this.trees.near = q.trees;
-      this.trees.far = q.far;
+      this.trees.near = q.trees * (less ? 0.58 : 1);
+      this.trees.simple = less ? 170 : 230;
+      this.trees.far = q.far * (less ? 0.76 : 1);
     }
     if (this.grass) {
       this.grass.radius = q.grass ? 42 : 0;
       this.grass.mesh.visible = q.grass > 0;
     }
-    if (this.ground) this.ground.detail = q.detail;
+    if (this.ground) this.ground.detail = q.detail * (less ? 0.75 : 1);
     if (this.fx) this.fx.amount = q.dust;
   }
   resize() {
     const w = window.innerWidth,
       h = window.innerHeight;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.scale, Math.sqrt(this.px / (w * h))));
     this.renderer.setSize(w, h, false);
+    const c = this.renderer.domElement;
+    if (this.sheet && this.sheet.samples !== this.samples) {
+      this.sheet.dispose();
+      this.sheet = null;
+    }
+    if (this.sheet) this.sheet.setSize(c.width, c.height);
+    else {
+      this.sheet = new THREE.WebGLRenderTarget(c.width, c.height, {
+        samples: this.samples,
+        colorSpace: THREE.SRGBColorSpace,
+        internalFormat: 'RGBA8',
+        resolveDepthBuffer: false,
+      });
+      // three.js then finishes colours in each material, exactly as when drawing straight to the screen. Check this again after updating three.js.
+      (this.sheet as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+      this.copy.material.uniforms.t.value = this.sheet.texture;
+    }
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+  /** Forgets the last frame times, after a load or anything else that stutters once. A new stage may also grow the picture again. */
+  calm(fresh = false) {
+    if (fresh) this.roof = 1e9;
+    this.lap.length = 0;
+    this.skip = 60;
+  }
+  /**
+   * Called with the real time of every frame. Holds the frame rate by changing the picture size a little at a time, and never goes back to a size that was too slow.
+   * Returns -1 when even the smallest picture is too slow for this level of detail, 1 when there is plenty to spare at the largest, otherwise 0.
+   */
+  pace(ms: number): number {
+    if (!this.auto || ms > 250) return 0;
+    if (this.skip > 0) {
+      this.skip--;
+      return 0;
+    }
+    const L = this.lap;
+    L.push(ms);
+    if (L.length < 48) return 0;
+    L.sort((a, b) => a - b);
+    let m = 0;
+    for (let i = 0; i < 43; i++) m += L[i] / 43; // the slowest few are hitches, not the pace
+    L.length = 0;
+    const full = innerWidth * innerHeight * Math.min(window.devicePixelRatio || 1, this.quality.scale) ** 2,
+      top = Math.min(2.6e6, full),
+      now = Math.min(this.px, full),
+      low = Math.min(top, Math.max(4e5, Math.min(full, 2.1e6) * 0.36)),
+      set = (px: number) => {
+        this.px = px;
+        this.skip = 12;
+        this.good = 0;
+        this.resize();
+      };
+    if (m > 22) {
+      if (now <= low * 1.02) return m > 24 ? -1 : 0;
+      this.roof = now * 0.97;
+      set(Math.max(low, now * Math.max(0.74, 20.5 / m)));
+    } else if (m < 17.6) {
+      if (++this.good <= 7) return 0;
+      if (now >= Math.min(top, this.roof) * 0.98) return now >= top * 0.98 ? 1 : 0;
+      set(Math.min(now * 1.15, top, this.roof));
+    } else this.good = 0;
+    return 0;
   }
   /** Builds the scenery for a stage. */
   load(S: Stage, T: Terrain) {
@@ -203,11 +305,17 @@ export class View {
     const p = this.camera.position;
     this.car.group.visible = this.mode !== 'bonnet' || true;
     this.ground!.update(p);
-    this.trees!.update(p);
-    this.grass!.update(p);
+    const f = this.camera.getWorldDirection(new THREE.Vector3()),
+      yaw = Math.atan2(f.x, -f.z),
+      half = Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect);
+    this.trees!.update(p, yaw, half, U.uSun.value, SHADE);
+    this.grass!.update(p, yaw, half);
     this.light(c);
     this.renderer.info.reset();
+    this.renderer.setRenderTarget(this.sheet);
     this.renderer.render(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.copy, this.copyCam);
     this.fx!.after();
   }
   /** Runs dust and marks without drawing, so a picture can start mid-stage. */
@@ -217,14 +325,14 @@ export class View {
     this.dirt = Math.min(0.95, this.dirt + dt * 0.03);
   }
   private light(c: CarState) {
-    const R = 52,
+    const R = SHADE,
       sm = this.sun.shadow.camera,
       d = U.uSun.value,
       a = new THREE.Vector3(c.px, c.py, c.pz).lerp(this.camera.position, 0.25),
       f = new THREE.Vector3();
     this.camera.getWorldDirection(f);
     a.addScaledVector(f, 24);
-    const tx = (2 * R) / this.quality.shadow,
+    const tx = (2 * R) / this.sun.shadow.mapSize.x,
       right = new THREE.Vector3(0, 1, 0).cross(d).normalize(),
       up = d.clone().cross(right),
       u = Math.round(a.dot(right) / tx) * tx,

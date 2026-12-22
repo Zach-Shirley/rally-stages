@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { COARSE, TILE, type Terrain, type Tile } from '../sim/terrain.ts';
 import { AIR, PALETTES, U, dress } from './look.ts';
 
-const N = TILE + 1;
+const N = TILE + 1,
+  FINE = 172;
 /** Shared by the ground and the grass, so blades always match the earth they grow from. */
 export const PAINT = /* glsl */ `
 uniform sampler2D uNoise; uniform vec3 uG0, uG1, uG2, uLitter;
@@ -14,6 +15,7 @@ export class GroundView {
   private meshes = new Map<Tile, THREE.Mesh>();
   private index: THREE.BufferAttribute[];
   mat: THREE.Material;
+  /** Past `FINE` metres the close-up patterns have faded out and no shadow reaches, so a shorter shader draws the same picture. */ away: THREE.Material;
   detail = 1;
   uniforms: Record<string, { value: unknown }>;
   constructor(T: Terrain) {
@@ -34,30 +36,33 @@ export class GroundView {
       uStart: { value: T.track.start },
       uFinish: { value: T.track.finish },
     };
-    this.mat = dress(new THREE.MeshLambertMaterial(), 'ground' + kind, (s) => {
-      Object.assign(s.uniforms, this.uniforms);
-      s.vertexShader = s.vertexShader
-        .replace(
-          '#include <common>',
-          '#include <common>\nattribute vec3 aRoad; attribute float aSurf; varying vec3 vRoad, vW, vN3; flat varying float vSurf;',
-        )
-        .replace(
-          '#include <begin_vertex>',
-          '#include <begin_vertex>\nvRoad = aRoad; vW = position; vN3 = normal; vSurf = aSurf;',
-        );
-      s.fragmentShader = s.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>\nvarying vec3 vRoad, vW, vN3; flat varying float vSurf; uniform vec3 uR0, uR1, uRoad0, uRoad1; uniform float uSea, uWet, uTime, uStart, uFinish; ${PAINT} float gWet; uniform vec3 uSunCol;`,
-        )
-        .replace(
-          '#include <color_fragment>',
-          `
-          float edge = vRoad.x, lat = vRoad.y, along = vRoad.z; vec2 w = vW.xz; vec3 gn = normalize(vN3); float far = length(vW - cameraPosition), near = 1.0 - smoothstep(20.0, 110.0, far);
-          float n1 = texture2D(uNoise, w / 9.0).r, n2 = texture2D(uNoise, w / 2.3).g, n3 = texture2D(uNoise, w / 0.75).a, nB = texture2D(uNoise, w / 61.0).g; gWet = 0.0;
+    const make = (away: boolean) =>
+      dress(new THREE.MeshLambertMaterial(), 'ground' + kind + (away ? 'away' : ''), (s) => {
+        Object.assign(s.uniforms, this.uniforms);
+        s.vertexShader = s.vertexShader
+          .replace(
+            '#include <common>',
+            '#include <common>\nattribute vec3 aRoad; attribute float aSurf; varying vec3 vRoad, vW, vN3; flat varying float vSurf;',
+          )
+          .replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\nvRoad = aRoad; vW = position; vN3 = normal; vSurf = aSurf;',
+          );
+        s.fragmentShader = s.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>\nvarying vec3 vRoad, vW, vN3; flat varying float vSurf; uniform vec3 uR0, uR1, uRoad0, uRoad1; uniform float uSea, uWet, uTime, uStart, uFinish; ${PAINT} float gWet; uniform vec3 uSunCol;`,
+          )
+          .replace(
+            '#include <color_fragment>',
+            `
+          float edge = vRoad.x, lat = vRoad.y, along = vRoad.z; vec2 w = vW.xz; vec3 gn = normalize(vN3); float far = length(vW - cameraPosition), near = ${away ? '0.0' : '1.0 - smoothstep(20.0, 110.0, far)'};
+          float n1 = texture2D(uNoise, w / 9.0).r, n2 = ${away ? '0.5' : 'texture2D(uNoise, w / 2.3).g'}, n3 = ${away ? '0.5' : 'texture2D(uNoise, w / 0.75).a'}, nB = texture2D(uNoise, w / 61.0).g; gWet = 0.0;
           vec3 g = groundPaint(w); g = mix(g, uLitter, smoothstep(0.52, 0.66, texture2D(uNoise, w / 26.0 + 0.13).r) * ${kind === 1 ? '0.35' : kind === 4 ? '0.75' : '0.55'}); g *= mix(1.0, 0.84 + 0.32 * n2, near);
           // Rock shows where it is steep, in slabs and layers
-          float steep = 1.0 - gn.y, ledge = texture2D(uNoise, vec2((w.x + w.y) / 210.0, vW.y / 26.0)).r, ro = smoothstep(${kind === 3 ? '0.1, 0.2' : kind === 1 ? '0.3, 0.42' : '0.22, 0.34'}, steep + (texture2D(uNoise, w / 140.0).g - 0.5) * 0.18 + (ledge - 0.5) * 0.1); vec3 rock = mix(uR0, uR1, smoothstep(0.42, 0.56, ledge)); ${kind === 3 ? 'float ly = vW.y / 24.0 + texture2D(uNoise, w / 420.0).r * 2.2; rock = mix(rock, mix(uR0 * 0.82, uR1 * 1.06, smoothstep(0.44, 0.56, abs(fract(ly) - 0.5) * 2.0)), 0.65) * (0.92 + 0.14 * smoothstep(0.4, 0.6, abs(fract(ly * 2.6) - 0.5) * 2.0));' : ''} rock *= mix(1.0, 0.86 + 0.28 * n1, near); g = mix(g, rock, ro);
+          float steep = 1.0 - gn.y; vec3 gx = dFdx(vW), gy = dFdy(vW);
+          if (steep > ${kind === 3 ? '-0.05' : kind === 1 ? '0.15' : '0.07'}) { // slopes are measured outside, where they are well defined
+          vec2 lp = vec2((w.x + w.y) / 210.0, vW.y / 26.0); float ledge = textureGrad(uNoise, lp, vec2((gx.x + gx.z) / 210.0, gx.y / 26.0), vec2((gy.x + gy.z) / 210.0, gy.y / 26.0)).r, ro = smoothstep(${kind === 3 ? '0.1, 0.2' : kind === 1 ? '0.3, 0.42' : '0.22, 0.34'}, steep + (textureGrad(uNoise, w / 140.0, gx.xz / 140.0, gy.xz / 140.0).g - 0.5) * 0.18 + (ledge - 0.5) * 0.1); vec3 rock = mix(uR0, uR1, smoothstep(0.42, 0.56, ledge)); ${kind === 3 ? 'float ly = vW.y / 24.0 + textureGrad(uNoise, w / 420.0, gx.xz / 420.0, gy.xz / 420.0).r * 2.2; rock = mix(rock, mix(uR0 * 0.82, uR1 * 1.06, smoothstep(0.44, 0.56, abs(fract(ly) - 0.5) * 2.0)), 0.65) * (0.92 + 0.14 * smoothstep(0.4, 0.6, abs(fract(ly * 2.6) - 0.5) * 2.0));' : ''} rock *= mix(1.0, 0.86 + 0.28 * n1, near); g = mix(g, rock, ro); }
           ${kind === 2 ? 'g = mix(g, vec3(0.85, 0.74, 0.55), smoothstep(uSea + 5.0, uSea + 1.5, vW.y));' : ''}
           if (edge < 9.0) {
             vec3 r; float rag = (n1 - 0.5) * 0.9 + (n2 - 0.5) * 0.7, e = edge + rag * 0.75; float track = exp(-pow((abs(lat) - 0.85 + (n1 - 0.5) * 0.35) / 0.42, 2.0)); int sf = int(vSurf + 0.5);
@@ -74,12 +79,14 @@ export class GroundView {
             g = mix(g, g * 0.55, uWet * (1.0 - ${kind === 1 ? '1.0' : '0.25'} * step(1.0, e))); if (sf == 0) gWet = max(gWet, uWet * (0.35 + 0.5 * smoothstep(0.45, 0.62, n1)) * step(edge, 0.0));
           } else g *= 1.0 - 0.3 * uWet;
           diffuseColor.rgb = g;`,
-        )
-        .replace(
-          '#include <opaque_fragment>',
-          `if (gWet > 0.01) { vec3 V = normalize(vW - cameraPosition), M = normalize(gn + vec3(n2 - 0.5, 0.0, n1 - 0.5) * 0.05), R = reflect(V, M); R.y = abs(R.y); float F = 0.05 + 0.95 * pow(1.0 - max(0.0, dot(-V, M)), 4.0); vec3 sk = mix(skyTint(R), uZenith, 1.0 - exp(-R.y * 3.0)); outgoingLight = mix(outgoingLight, sk, gWet * F * 0.9); outgoingLight += uSunCol * pow(max(dot(R, uSun), 0.0), 220.0) * 2.0 * gWet; }\n#include <opaque_fragment>`,
-        );
-    });
+          )
+          .replace(
+            '#include <opaque_fragment>',
+            `if (gWet > 0.01) { vec3 V = normalize(vW - cameraPosition), M = normalize(gn + vec3(n2 - 0.5, 0.0, n1 - 0.5) * 0.05), R = reflect(V, M); R.y = abs(R.y); float F = 0.05 + 0.95 * pow(1.0 - max(0.0, dot(-V, M)), 4.0); vec3 sk = mix(skyTint(R), uZenith, 1.0 - exp(-R.y * 3.0)); outgoingLight = mix(outgoingLight, sk, gWet * F * 0.9); outgoingLight += uSunCol * pow(max(dot(R, uSun), 0.0), 220.0) * 2.0 * gWet; }\n#include <opaque_fragment>`,
+          );
+      });
+    this.mat = make(false);
+    this.away = make(true);
     // Three levels of detail share their triangle lists; skirts hide the joins
     this.index = [1, 2, 4].map((s) => {
       const q: number[] = [];
@@ -131,7 +138,7 @@ export class GroundView {
     g.setAttribute('aSurf', new THREE.BufferAttribute(new Float32Array(nx * nz), 1));
     g.setIndex(new THREE.BufferAttribute(Uint32Array.from(idx), 1));
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, this.mat);
+    const m = new THREE.Mesh(g, this.away);
     m.frustumCulled = false;
     m.matrixAutoUpdate = false;
     m.renderOrder = 3;
@@ -214,6 +221,13 @@ export class GroundView {
         } else continue;
       }
       m.visible = true;
+      // Nearest first: a rise then hides the ground behind it before that is painted
+      m.renderOrder = 2 + d * 4e-4;
+      const fine = d < FINE;
+      if (m.receiveShadow !== fine) {
+        m.receiveShadow = fine;
+        m.material = fine ? this.mat : this.away;
+      }
       const l = d < 120 * this.detail ? 0 : d < 300 * this.detail ? 1 : 2;
       if (m.userData.level !== l) {
         m.geometry.setIndex(this.index[l]);
@@ -224,6 +238,7 @@ export class GroundView {
   dispose() {
     for (const m of this.group.children as THREE.Mesh[]) m.geometry.dispose();
     this.mat.dispose();
+    this.away.dispose();
   }
 }
 export function makeSea(level: number, x: number, z: number): THREE.Mesh {

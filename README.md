@@ -51,6 +51,7 @@ npm test               # driving rules, notes, season, saves (about 10 seconds)
 npm run test:stages    # checks every road, then drives every stage
 npm run test:browser   # needs Chrome and a build
 node tests/browser.ts champion   # a full championship in real time, about 30 minutes
+node tools/pace.ts     # frame rate in real play on every stage
 node tools/soak.ts     # looks for memory growth, about 35 minutes
 ```
 
@@ -71,6 +72,8 @@ In a real browser, a test drives a whole stage with key presses, plays a full ch
 A separate run plays all ten championship stages in real time with key presses only, menus included. It crashes on purpose, mends the car, retires from one stage, and reloads the page both at service and in the middle of a stage.
 
 A soak test repeats stage loads, restarts, replays, photos and garage visits and measures memory and graphics objects. Nothing kept growing.
+
+With the computer driver driving live at 1920 by 1080, Auto graphics held 40 frames a second or more on average on all ten stages on built-in Intel UHD graphics. It gets there by drawing a smaller picture first, and removes detail only when that is not enough. Single frames can still be slower. `node tools/pace.ts` repeats this.
 
 None of these testers are people. How the cars feel, and how hard the championship is, still need human opinions.
 

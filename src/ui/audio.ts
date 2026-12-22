@@ -47,7 +47,7 @@ export class Sound {
   /** Browsers allow sound only after a click or key. */
   wake() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      if (this.ctx.state !== 'running') void this.ctx.resume();
       return;
     }
     try {

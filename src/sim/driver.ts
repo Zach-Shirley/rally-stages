@@ -110,6 +110,11 @@ export class Driver {
       this.queue.push({ t: this.t + this.skill.delay, i: this.think(c) });
     }
     while (this.queue.length && this.queue[0].t <= this.t) this.now = this.queue.shift()!.i;
+    if (this.now.recover) {
+      // One request, not one for every step until the next thought
+      this.now = { ...this.now, recover: false };
+      return { ...this.now, recover: true };
+    }
     if (!this.skill.keys) return this.now; // keys pass through the same easing as the player's
     const want = this.now.steer,
       key = Math.abs(want) > 0.12 && (want - this.wheel) * Math.sign(want) > 0 ? Math.sign(want) : 0; // tapping holds the wheel part-way

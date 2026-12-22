@@ -386,7 +386,11 @@ const T: Record<string, () => Promise<string>> = {
         g.robot = null;
       });
       let pressed = -9,
-        rams = 0;
+        rams = 0,
+        seen = 0,
+        meant = 0,
+        back = true; // on the road again since the last deliberate crash
+      const slips: string[] = [];
       while ((await ev(p, (g) => g.info.state)) === 'drive') {
         const w = await ev(p, (g) => ({
           ...g.watch.drive(g.run.car, 0.03),
@@ -394,10 +398,19 @@ const T: Record<string, () => Promise<string>> = {
           t: g.run.time,
           v: Math.hypot(g.run.car.vx, g.run.car.vz),
           hurt: g.run.car.damage.engine,
+          n: g.run.recoveries,
+          s: g.run.car.s,
+          lat: Math.abs(g.run.car.lat),
         }));
         // On two stages, drive at the scenery on purpose for a while so there is something to mend
         const ram = (leg === 0 || leg === 6) && w.t > 12 && w.t < 60 && w.hurt < 0.3;
         if (ram) rams++;
+        if (w.n > seen) {
+          if (ram || !back) meant += w.n - seen;
+          else slips.push(`${w.s.toFixed(0)} m`);
+          seen = w.n;
+        }
+        back = !ram && (back || w.lat < 3);
         await hold('ArrowLeft', !ram && w.steer < -0.3);
         await hold('ArrowRight', ram ? w.t % 6 > 4.6 : w.steer > 0.3);
         await hold('w', ram || (w.throttle > 0.4 && w.phase !== 'countdown'));
@@ -449,7 +462,7 @@ const T: Record<string, () => Promise<string>> = {
           .join(', '),
       }));
       console.log(
-        `  ${leg + 1} ${name}: ${o.out ? 'retired, given ' : ''}${o.t.toFixed(1)} s, place ${o.place}, ${o.rec} recoveries, started with engine ${Math.round(wear.engine * 100)}, ended with ${o.dmg}`,
+        `  ${leg + 1} ${name}: ${o.out ? 'retired, given ' : ''}${o.t.toFixed(1)} s, place ${o.place}, ${o.rec} recoveries (${meant} after crashing on purpose${slips.length ? `, others at ${slips.join(', ')}` : ''}), started with engine ${Math.round(wear.engine * 100)}, ended with ${o.dmg}`,
       );
       if (leg === 3) await snap(p, 'retired');
       await p.waitForTimeout(400);
