@@ -3,7 +3,7 @@ import '@fontsource/barlow-condensed/latin-500.css';
 import '@fontsource/barlow-condensed/latin-700.css';
 import '@fontsource/barlow-condensed/latin-800-italic.css';
 import './style.css';
-import { type Assists, makeCar, type CarState, type Input } from './sim/car.ts';
+import { type Assists, makeCar, place, type CarState, type Input } from './sim/car.ts';
 import { CARS, type CarId } from './sim/cars.ts';
 import { Driver, SKILLS } from './sim/driver.ts';
 import { clamp } from './sim/math.ts';
@@ -62,7 +62,7 @@ class Game {
   private resume() { this.state = 'drive'; this.controls.release(); this.controls.driving = true; this.menu.innerHTML = ''; q('#hud').hidden = q('#corner').hidden = false; q('#touch').hidden = !matchMedia('(pointer: coarse)').matches; this.view.renderer.domElement.classList.remove('dim'); this.view.mode = CAMS[this.save.data.camera] ?? 'chase'; this.settled = 0; }
   private pause() { if (this.state !== 'drive') return; this.state = 'paused'; this.sound.hush(); this.controls.driving = false; this.controls.release(); q('#touch').hidden = q('#corner').hidden = true; this.put(M.pause(this.seasonDrive, this.stage)); }
   // --- Screens
-  private put(html: string) { this.menu.innerHTML = html; this.menu.className = this.state; this.view.renderer.domElement.classList.toggle('dim', html.includes('class="box')); const f = this.menu.querySelector<HTMLElement>('.go:not(.tabs *), .on, button'); f?.focus({ preventScroll: true }); this.menu.querySelector('.row.on')?.scrollIntoView({ block: 'nearest' }); }
+  private put(html: string) { this.menu.innerHTML = html; this.menu.className = this.state; this.view.renderer.domElement.classList.toggle('dim', html.includes('class="box')); const find = (s: string) => this.menu.querySelector<HTMLElement>(s), f = find('.go') ?? find('.on') ?? find('button'); f?.focus({ preventScroll: true }); this.menu.querySelector('.row.on')?.scrollIntoView({ block: 'nearest' }); }
   go(screen: string) {
     const s = this.save, k = s.data.season; this.screen = screen; if (this.state === 'menu') this.sound.music(true);
     if (screen === 'home') this.put(M.home(s)); else if (screen === 'stages') this.put(M.stages(s, this.pick)); else if (screen === 'garage') { this.look ??= { car: s.data.car, livery: s.data.livery[s.data.car] ?? 0, from: 'home' }; this.put(M.garage(s, this.look.car, this.look.livery, this.look.from)); } else if (screen === 'settings') this.put(M.settings(s, this.back)); else if (screen === 'season') this.put(k && !k.done ? M.seasonHub(k) : M.seasonStart(s, this.level)); else if (screen === 'service' && k) this.put(M.serviceScreen(k, this.parts)); else if (screen === 'rally' && k) this.put(M.rallyEnd(k)); else if (screen === 'finale' && k) this.put(M.finale(k)); else if (screen === 'result' && this.outcome) this.put(M.result(this.outcome));
@@ -79,7 +79,7 @@ class Game {
       case 'pick': this.pick = b; this.go('stages'); break;
       case 'drive': this.drive(STAGES.find((s) => s.id === this.pick)!, false); break;
       case 'nextstage': { const i = STAGES.findIndex((s) => s.id === this.stage.id); this.pick = STAGES[(i + 1) % STAGES.length].id; this.leave('stages'); break; }
-      case 'garage': this.look = { car: D.car, livery: D.livery[D.car] ?? 0, from: b ?? 'home' }; this.go('garage'); this.view.mode = 'free'; this.view.photo = { yaw: 2.5, pitch: 0.16, dist: 6.6, fov: 38 }; this.showCar(D.car, this.look.livery, true); break;
+      case 'garage': this.look = { car: D.car, livery: D.livery[D.car] ?? 0, from: b ?? 'home' }; this.go('garage'); this.view.mode = 'free'; this.view.photo = { yaw: 0.65, pitch: 0.13, dist: 7.4, fov: 38 }; this.showCar(D.car, this.look.livery, true); break;
       case 'car': this.look = { ...this.look!, car: b as CarId, livery: D.livery[b as CarId] ?? 0 }; this.go('garage'); this.showCar(this.look.car, this.look.livery, true); break;
       case 'paint': this.look!.livery = +b; if (this.save.open(this.look!.car)) { D.livery[this.look!.car] = +b; this.save.store(); } this.go('garage'); this.showCar(this.look!.car, +b, true); break;
       case 'choose': { D.car = this.look!.car; D.livery[D.car] = this.look!.livery; this.save.store(); const f = this.look!.from; this.go(f); this.showCar(D.car, this.look!.livery); break; }
@@ -109,7 +109,7 @@ class Game {
       case 'savephoto': this.savePhoto(); break;
     }
   }
-  private showCar(id: CarId, livery: number, garage = false) { if (this.state !== 'menu' || !this.demo) return; const w = this.stage.weather, T = this.terrain!; if (garage) { this.demo = new Run(T, id, w, 1e9); this.pilot = null; this.show = this.demo.car; this.view.setCar(id, livery); for (let i = 0; i < 240; i++) this.demo.step({ steer: 0, throttle: 0, brake: 0, hand: 1 }, HELP.full.a); this.show.steer = -0.35; this.view.mode = 'free'; this.view.cut(); } else if (!this.pilot || this.demo.car.spec !== id) this.attract(this.screen); }
+  private showCar(id: CarId, livery: number, garage = false) { if (this.state !== 'menu' || !this.demo) return; const w = this.stage.weather, T = this.terrain!; if (garage) { this.demo = new Run(T, id, w, 1e9); place(this.demo.car, T, T.track.start + 62); this.pilot = null; this.show = this.demo.car; this.view.setCar(id, livery); for (let i = 0; i < 240; i++) this.demo.step({ steer: 0, throttle: 0, brake: 0, hand: 1 }, HELP.full.a); this.show.steer = -0.35; this.view.mode = 'free'; this.view.cut(); } else if (!this.pilot || this.demo.car.spec !== id) this.attract(this.screen); }
   private camera() { if (this.state !== 'drive') return; const D = this.save.data; D.camera = (D.camera + 1) % CAMS.length; this.save.store(); this.view.mode = CAMS[D.camera]; this.view.cut(); }
   private key(a: Action) {
     const s = this.state; if (a === 'mute') return this.act('mute'); if (s === 'loading') return;
@@ -139,8 +139,8 @@ class Game {
     requestAnimationFrame((t) => this.loop(t)); const ms = now - this.last; if (ms < 1000 / 64) return; this.last = now; if (this.lostAt || this.state === 'loading' || !this.terrain) return; const dt = Math.min(ms / 1000, 0.1); this.pace(ms); this.controls.poll(now); this.tick(dt, now); }
   private tick(dt: number, now: number) {
     let moving = 0; const s = this.state;
-    if (s === 'menu' && this.demo) { moving = dt; if (this.pilot) { this.demo.advance(dt, this.pilot.drive(this.demo.car, dt), HELP.full.a); if (this.demo.phase === 'finished' || this.demo.time > 600) this.attract(this.screen); } else this.view.photo.yaw += dt * 0.12; }
-    else if (s === 'drive' && this.run) { this.driving(dt, now); moving = dt; }
+    if (s === 'menu' && this.demo) { moving = dt; this.view.shift = this.view.mode === 'free' ? 0.2 : 0; if (this.pilot) { this.demo.advance(dt, this.pilot.drive(this.demo.car, dt), HELP.full.a); if (this.demo.phase === 'finished' || this.demo.time > 600) this.attract(this.screen); } else this.view.photo.yaw += dt * 0.12; }
+    else if (s === 'drive' && this.run) { this.view.shift = 0; this.driving(dt, now); moving = dt; }
     else if (s === 'result' && this.run) { this.run.advance(dt, IDLE, this.assists); moving = dt; }
     else if (s === 'replay' && this.tape) { if (this.replaying) { moving = dt * this.replayRate; this.replayAt += moving; if (this.replayAt >= this.tape.length) { this.replayAt = 0; this.view.cut(); this.view.fx?.clear(); } } this.tape.show(this.show, this.replayAt, moving); const r = this.menu.querySelector<HTMLInputElement>('input'); if (r && document.activeElement !== r) r.value = String(this.replayAt); else if (r && this.replaying) r.value = String(this.replayAt); }
     this.sound.update(this.show, dt, s === 'drive' || s === 'result' ? 1 : s === 'replay' ? (this.replaying ? 0.8 : 0) : 0, this.stage.weather); this.view.frame(this.show, moving, dt);

@@ -145,7 +145,7 @@ export class CarView {
   update(c: CarState, dirt = 0) {
     const q = this.group.quaternion; q.set(c.qx, c.qy, c.qz, c.qw); this.group.position.set(c.px, c.py, c.pz); this.old.copy(q); const S = this.S, top = S.cg - S.wheel + 0.02 + S.travel * 0.42, back = S.base - S.front;
     c.wheels.forEach((w, i) => { const o = this.wheels[i]; o.position.set((i % 2 ? 0.5 : -0.5) * S.track, -(top - Math.min(w.squash, S.travel * 0.95)), i < 2 ? -S.front : back); o.rotation.set(-w.angle, i < 2 ? -c.steer : 0, w.flat ? 0.05 : 0); });
-    this.dirt.value = dirt; this.tail.color.set(c.brake > 0.05 && c.gear > 0 ? '#ff2414' : '#6a100d').multiplyScalar(c.brake > 0.05 && c.gear > 0 ? 1.5 : 1); c.damage.dents.forEach((d, i) => { if (i < DENTS) this.dents.value[i].set(d.x, d.y, d.z, d.d); }); for (let i = c.damage.dents.length; i < DENTS; i++) this.dents.value[i].w = 0;
+    this.dirt.value = dirt; this.tail.color.set(c.brake > 0.05 && c.gear > 0 ? '#ff1c0a' : '#6a100d'); c.damage.dents.forEach((d, i) => { if (i < DENTS) this.dents.value[i].set(d.x, d.y, d.z, d.d); }); for (let i = c.damage.dents.length; i < DENTS; i++) this.dents.value[i].w = 0;
   }
   dispose() { for (const t of this.trash) t.dispose(); for (const l of this.spots) l.dispose(); }
 }

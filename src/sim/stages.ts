@@ -1,10 +1,11 @@
 // The ten stages, written by hand in the road language described in track.ts.
-import { REGIONS, type RegionId } from './regions.ts';
+import { clamp, lerp, noise, smooth } from './math.ts';
+import { REGIONS, type Region, type RegionId } from './regions.ts';
 import { Terrain, type Wall } from './terrain.ts';
-import { Track, parseRoad } from './track.ts';
+import { Track, blur, parseRoad } from './track.ts';
 
 export interface Weather { hour: number; rain: number; snow: number; fog: number; /** Standing water, 0 to 1. */ wet: number; cloud: number }
-export interface Stage { id: string; name: string; region: RegionId; blurb: string; heading: number; seed: number; road: string; weather: Weather; walls?: Wall[]; /** Lean of the whole land: metres climbed per metre toward +x and +z. */ slope?: [number, number] }
+export interface Stage { id: string; name: string; region: RegionId; blurb: string; heading: number; seed: number; road: string; weather: Weather; walls?: Wall[]; /** Lean of the whole land: metres climbed per metre toward +x and +z. */ slope?: [number, number]; /** Which side of the road falls away to the sea: -1 left, 1 right. */ shore?: number }
 const fair: Weather = { hour: 15, rain: 0, snow: 0, fog: 0.1, wet: 0, cloud: 0.25 };
 const wall = (kind: Wall['kind'], side: number, from: number, to: number, lat: number): Wall => ({ kind, from, to, lat: side * lat, h: kind === 'stone' ? 0.85 : 0.75 });
 export const STAGES: Stage[] = [
@@ -29,13 +30,13 @@ export const STAGES: Stage[] = [
       R85/42 s100 L40/110 s150j1 R30/150 s60 L75/48 R40/90 s130 L25/200 R55/72 s80 L95/36 s120 R45/100 s240`,
   },
   {
-    id: 'corniche', name: 'Vellamar Corniche', region: 'coast', blurb: 'Old tarmac above the sea at sunset. The rails are there for a reason.', heading: 2.9, seed: 41, slope: [0.09, -0.03], weather: { ...fair, hour: 17.4, cloud: 0.2, fog: 0.05 },
+    id: 'corniche', name: 'Vellamar Corniche', region: 'coast', blurb: 'Old tarmac above the sea at sunset. The rails are there for a reason.', heading: 2.9, seed: 41, slope: [0.02, -0.03], shore: 1, weather: { ...fair, hour: 17.4, cloud: 0.2, fog: 0.05 },
     road: `s180 R40/90 s60 L55/62 R35/80 s110 L85/34 s70 R50/58 L30/110 s90 R165/13 s80 L45/70 s60 L70/40 R40/75 s130 L160/14 s70 R60/48 s50
       L35/95 R75/36 s120+0.7 L50/66 s80 R95/27 L45/60 s100 R30/120 s60 L65/44 R55/56 s240`,
-    walls: [wall('rail', -1, 96, 330, 3.7), wall('rail', 1, 430, 610, 3.7), wall('rail', -1, 760, 1010, 3.7), wall('rail', 1, 1190, 1380, 3.7), wall('rail', -1, 1560, 1790, 3.7), wall('rail', 1, 1980, 2160, 3.7), wall('rail', -1, 2300, 2520, 3.7)],
+    walls: [wall('rail', 1, 96, 330, 3.7), wall('rail', 1, 430, 610, 3.7), wall('rail', 1, 760, 1010, 3.7), wall('rail', 1, 1190, 1380, 3.7), wall('rail', 1, 1560, 1790, 3.7), wall('rail', 1, 1980, 2160, 3.7), wall('rail', 1, 2300, 2520, 3.7)],
   },
   {
-    id: 'walls', name: 'Lemon Walls', region: 'coast', blurb: 'Wet lanes between farm walls. Narrow, twisty and very easy to scrape.', heading: 0.9, seed: 43, slope: [0.03, -0.05], weather: { hour: 10, rain: 0.75, snow: 0, fog: 0.3, wet: 0.85, cloud: 0.9 },
+    id: 'walls', name: 'Lemon Walls', region: 'coast', blurb: 'Wet lanes between farm walls. Narrow, twisty and very easy to scrape.', heading: 0.9, seed: 43, slope: [0.02, -0.03], shore: -1, weather: { hour: 10, rain: 0.75, snow: 0, fog: 0.3, wet: 0.85, cloud: 0.9 },
     road: `s170 L40/70 R55/50 s70 w2.6 R80/30 s60 L95/24 s80 R45/58 L35/75 s50 R90/20 s90 w2.9 L60/46 s110 R30/120 L70/36 s60 w2.6 L88/22 s50 R100/21 s70
       L40/64 R35/80 s100 w2.9 R150/14 s90 L50/54 s60 R65/38 L85/28 s120-0.6 R40/85 s70 L45/66 R30/110 s230`,
     walls: [wall('stone', -1, 250, 640, 3.75), wall('stone', 1, 300, 560, 3.75), wall('stone', 1, 700, 900, 3.9), wall('stone', -1, 1040, 1420, 3.75), wall('stone', 1, 1080, 1380, 3.75), wall('stone', -1, 1600, 1800, 3.9), wall('stone', 1, 1900, 2150, 3.9)],
@@ -63,7 +64,14 @@ export const STAGES: Stage[] = [
     walls: [wall('stone', -1, 110, 420, 3.9), wall('stone', 1, 520, 760, 3.9), wall('stone', -1, 2250, 2480, 3.9)],
   },
 ];
-function landOf(S: Stage) { const base = REGIONS[S.region], [gx, gz] = S.slope ?? [0, 0]; return S.slope ? { ...base, ground: (x: number, z: number) => base.ground(x, z) + x * gx + z * gz } : base; }
-export function buildStage(S: Stage): Terrain { const R = landOf(S); return new Terrain(new Track(parseRoad(S.road, R.half, R.road), S.heading), R, S.seed, S.walls); }
+function landOf(S: Stage, t: Track): Region {
+  const base = REGIONS[S.region], [gx, gz] = S.slope ?? [0, 0], ground = (x: number, z: number) => base.ground(x, z) + (S.slope ? (x - t.x[0]) * gx + (z - t.z[0]) * gz : 0); if (!S.shore) return { ...base, ground };
+  // The shoreline follows the road: beside each part of it, the land ends a little beyond the furthest bend on the sea side
+  const n = t.n - 1, L = Math.hypot(t.x[n] - t.x[0], t.z[n] - t.z[0]), ux = (t.x[n] - t.x[0]) / L, uz = (t.z[n] - t.z[0]) / L, sx = -uz * S.shore, sz = ux * S.shore, B = 40, bins = Math.ceil(L / B) + 40, edge = new Float64Array(bins).fill(-1e9), bin = (x: number, z: number) => ((x - t.x[0]) * ux + (z - t.z[0]) * uz) / B + 20, side = (x: number, z: number) => (x - t.x[0]) * sx + (z - t.z[0]) * sz;
+  for (let i = 0; i <= n; i += 5) { const b = Math.floor(bin(t.x[i], t.z[i])); for (let q = Math.max(0, b - 2); q <= Math.min(bins - 1, b + 2); q++) edge[q] = Math.max(edge[q], side(t.x[i], t.z[i])); } for (let i = 1; i < bins; i++) if (edge[i] < -1e8) edge[i] = edge[i - 1]; for (let i = bins - 2; i >= 0; i--) if (edge[i] < -1e8) edge[i] = edge[i + 1]; const line = blur(edge, 1);
+  return { ...base, ground, hills: (x, z, far) => { const b = clamp(bin(x, z), 0, bins - 1.001), i = Math.floor(b), out = side(x, z) - lerp(line[i], line[i + 1], b - i) + noise(x / 70, z / 70, 88) * 15, drop = smooth(12, 74, out), g = ground(x, z); return base.hills(x, z, far) * (1 - drop) + drop * (base.sea! - 28 - g); } };
+}
+const pave = (S: Stage) => { const r = REGIONS[S.region]; return new Track(parseRoad(S.road, r.half, r.road), S.heading); };
+export function buildStage(S: Stage): Terrain { const t = pave(S); return new Terrain(t, landOf(S, t), S.seed, S.walls); }
 /** Only the road, already laid over the land: quick to build, for maps and checks. */
-export function roadOf(S: Stage): Track { const R = landOf(S), t = new Track(parseRoad(S.road, R.half, R.road), S.heading); t.settle(R.ground, R.grade, R.soften); return t; }
+export function roadOf(S: Stage): Track { const t = pave(S), R = landOf(S, t); t.settle(R.ground, R.grade, R.soften); return t; }

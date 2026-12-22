@@ -12,6 +12,7 @@ const AIR = /* glsl */ `
 uniform vec3 uSun, uHorizon, uGlow, uZenith; uniform float uHaze, uNight; uniform vec2 uLow;
 vec3 skyTint(vec3 d) { float s = max(dot(d, uSun), 0.0); return uHorizon + uGlow * (pow(s, 5.0) * 0.6 + pow(s, 32.0) * 0.5); }
 vec3 applyAir(vec3 c, vec3 rel, vec3 cam) {
+  float L = dot(c, vec3(0.3, 0.6, 0.1)); c = mix(c, L * vec3(0.62, 0.8, 1.3), uNight * 0.8 * (1.0 - smoothstep(0.12, 0.5, L)));
   float d = length(rel); vec3 dir = rel / max(d, 0.001); float mid = cam.y + rel.y * 0.5; float k = d * uHaze * mix(1.0, exp(-max(0.0, mid - uLow.x) / 260.0), 0.5) + uLow.y * d * exp(-max(0.0, mid - uLow.x) / 14.0) * 0.012;
   k = 1.0 - exp(-k * (1.0 + k * 0.35)); return mix(c, mix(skyTint(dir), uZenith, 0.22 * (1.0 - k)), clamp(k, 0.0, 1.0));
 }`;
@@ -41,9 +42,9 @@ export function setMood(region: RegionId, w: Weather, roadY: number): Mood {
   const P = PALETTES[region], h = w.hour, up = Math.sin(((h - 6) / 12) * Math.PI), night = 1 - smooth(-0.16, 0.02, up), low = 1 - smooth(0.05, 0.62, up), over = clamp(w.cloud * 1.15 - 0.2 + w.rain * 0.5 + w.snow * 0.4, 0, 1);
   const az = 0.7 + ((h - 12) / 12) * Math.PI, el = night > 0.5 ? 0.75 : Math.max(0.12, Math.asin(clamp(up, 0, 0.92))); U.uSun.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
   const sunset = h < 12 ? '#ffb489' : '#ff9a5a', hor = col(P.horizon).lerp(col(sunset), low * 0.55), zen = col(P.zenith).lerp(col('#5a5f9a'), low * 0.5), sun = col(P.sun).lerp(col('#ff9450'), low * 0.75), grey = col('#b9bfc6').lerp(hor, 0.25);
-  hor.lerp(grey, over * 0.85); zen.lerp(col('#8b97a5'), over * 0.8); hor.lerp(col('#1c2744'), night); zen.lerp(col('#0a1026'), night); sun.lerp(col('#dfe6ee'), over * 0.6).lerp(col('#9db4ea'), night);
+  hor.lerp(grey, over * 0.85); zen.lerp(col('#8b97a5'), over * 0.8); hor.lerp(col('#24345c'), night); zen.lerp(col('#0d1633'), night); sun.lerp(col('#dfe6ee'), over * 0.6).lerp(col('#9db4ea'), night);
   U.uHorizon.value.copy(hor); U.uZenith.value.copy(zen); U.uSunCol.value.copy(sun); U.uGlow.value.copy(col(sunset)).multiplyScalar((0.32 + 0.6 * low) * (1 - over * 0.85) * (1 - night * 0.8)); U.uNight.value = night; U.uHaze.value = 1 / (P.haze * (1 - 0.72 * w.fog)); U.uLow.value.set(roadY, w.fog); U.uWet.value = w.wet; U.uCloud.value = w.cloud; U.uSnowing.value = w.snow;
-  return { sun: lerp(lerp(3.7, 4.4, low), 0.5, night) * (1 - over * 0.62), sky: lerp(lerp(2.5, 3.1, low), 0.9, night) * lerp(1, 1.25, over), night, shade: col(P.shade).lerp(col('#aeb8c4'), over * 0.7).lerp(col('#33457a'), night * 0.8), exposure: lerp(0.92, 1.15, night) };
+  return { sun: lerp(lerp(3.7, 4.4, low), 1.5, night) * (1 - over * 0.62), sky: lerp(lerp(2.5, 3.1, low), 2.3, night) * lerp(1, 1.25, over), night, shade: col(P.shade).lerp(col('#aeb8c4'), over * 0.7).lerp(col('#33457a'), night * 0.8), exposure: lerp(0.92, 1.25, night) };
 }
 /** Repeating noise in four channels: soft, medium, ridged and fine. */
 export function noiseTexture(size = 512): THREE.DataTexture {

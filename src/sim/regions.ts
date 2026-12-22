@@ -31,7 +31,7 @@ export const REGIONS: Record<RegionId, Region> = {
     trees: (x, z, e) => clamp(0.24 + noise(x / 120, z / 120, 8) * 0.7, 0.01, 0.55) * smooth(2, 12, e),
   },
   coast: {
-    id: 'coast', name: 'Vellamar Coast', blurb: 'Old tarmac, stone walls and a long way down.', road: 'tarmac', off: 'grass', half: 2.9, grade: 0.105, soften: 16, ditch: 0.12, treeGap: 2.8, sea: -58,
+    id: 'coast', name: 'Vellamar Coast', blurb: 'Old tarmac, stone walls and a long way down.', road: 'tarmac', off: 'grass', half: 2.9, grade: 0.105, soften: 16, ditch: 0.12, treeGap: 2.8, sea: -72,
     ground: (x, z) => F(x, z, 520, 31) * 78 + F(x, z, 150, 35, 2) * 20,
     hills: (x, z, far) => far * (330 * Math.max(0, F(x, z, 1300, 44) + 0.3) - 95) + far * 60 * ridged(x / 420, z / 420, 4, 45),
     trees: (x, z, e) => clamp(0.13 + noise(x / 70, z / 70, 14) * 0.5, 0.012, 0.4) * smooth(1.5, 9, e),
