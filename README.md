@@ -35,7 +35,7 @@ Driving help can be full, partial or off. Full help catches slides and stops the
 - **A car model with weight.** Each wheel has its own spring, load, grip and spin, updated 240 times a second. Braking pushes the nose down and gives the front tyres more to work with. Lifting off or pulling the handbrake brings the back round. Tarmac, gravel, snow, ice, mud and sand all grip differently.
 - **Roads written by hand, land grown around them.** Each stage is a short line of straights and corners. The ground, ditches, trees and walls are then built to fit it.
 - **A co-driver that cannot be wrong.** Icons and spoken notes are worked out from the shape of the road itself. A check compares every note with the road.
-- **Damage that matters.** Hits dent the shell and wear the engine, steering and suspension. In the championship you have 20 minutes at service to choose what to mend.
+- **Damage that matters.** Hits dent the shell and wear the engine, steering and suspension. In the championship you have 20 minutes at service to choose what to mend. If the car is beyond driving, you can retire from the stage and carry on.
 - **Seven rivals.** Their times come from a computer driver on the same road in the same class of car, adjusted for each rival's good and bad surfaces.
 - **Everything is made in code.** Cars, trees, scenery, engine sounds and music. The only outside pieces are the drawing library and the font, listed in [third-party.txt](public/third-party.txt).
 
@@ -50,6 +50,8 @@ npm run build
 npm test               # driving rules, notes, season, saves (about 10 seconds)
 npm run test:stages    # checks every road, then drives every stage
 npm run test:browser   # needs Chrome and a build
+node tests/browser.ts champion   # a full championship in real time, about 30 minutes
+node tools/soak.ts     # looks for memory growth, about 35 minutes
 ```
 
 The driving code (`src/sim`) never touches the drawing code, so a whole stage can be driven in about a second for testing.
@@ -65,6 +67,10 @@ A fresh AI tester then played it from key presses alone. It found that recoverin
 They also found real faults, now fixed: steep downhill corners that threw everyone off, blind crests on Cairn Road that landed in a bend, and cars that could not be caught once they slid.
 
 In a real browser, a test drives a whole stage with key presses, plays a full championship, and checks the menus, gamepad, touch controls, replay, photo mode and recovery from a lost graphics card.
+
+A separate run plays all ten championship stages in real time with key presses only, menus included. It crashes on purpose, mends the car, retires from one stage, and reloads the page both at service and in the middle of a stage.
+
+A soak test repeats stage loads, restarts, replays, photos and garage visits and measures memory and graphics objects. Nothing kept growing.
 
 None of these testers are people. How the cars feel, and how hard the championship is, still need human opinions.
 

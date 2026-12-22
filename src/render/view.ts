@@ -274,13 +274,13 @@ export class View {
       fov = clamp((Math.atan(4.4 / Math.max(5, cam.position.distanceTo(this.look))) * 2 * 180) / Math.PI, 9, 62);
     } else if (m === 'free') {
       const p = this.photo,
-        y = head + p.yaw;
-      cam.position.set(
-        c.px + Math.sin(y) * Math.cos(p.pitch) * p.dist,
-        c.py + 0.1 + Math.sin(p.pitch) * p.dist,
-        c.pz - Math.cos(y) * Math.cos(p.pitch) * p.dist,
-      );
-      cam.position.y = Math.max(cam.position.y, T.height(cam.position.x, cam.position.z) + 0.25);
+        w = this.dodge(c, head),
+        k = this.fresh ? 1 : 1 - Math.exp(-dt * 9);
+      this.seen.pitch += (w.pitch - this.seen.pitch) * k;
+      this.seen.dist += (w.dist - this.seen.dist) * k;
+      this.place(c, head + p.yaw, this.seen.pitch, this.seen.dist, cam.position);
+      if (this.inside(cam.position, 0.3))
+        this.place(c, head + p.yaw, (this.seen.pitch = w.pitch), (this.seen.dist = w.dist), cam.position);
       this.look.set(c.px, c.py + 0.1, c.pz);
       cam.up.set(0, 1, 0);
       fov = p.fov;
@@ -332,6 +332,95 @@ export class View {
     this.fresh = false;
     this.dome.position.copy(cam.position);
   }
+  // --- Photo camera: it looks for a clear view of the car and stays out of the scenery
+  private seen = { pitch: 0, dist: 6 };
+  private place(c: CarState, y: number, pitch: number, dist: number, o: THREE.Vector3) {
+    o.set(
+      c.px + Math.sin(y) * Math.cos(pitch) * dist,
+      c.py + 0.1 + Math.sin(pitch) * dist,
+      c.pz - Math.cos(y) * Math.cos(pitch) * dist,
+    );
+    o.y = Math.max(o.y, this.T!.height(o.x, o.z) + 0.25);
+    return o;
+  }
+  private inside(p: THREE.Vector3, pad: number) {
+    return this.props!.solids.hit(p.x, p.y, p.z, pad) || this.trees!.hit(p.x, p.y, p.z, pad);
+  }
+  /** How many of seven points on the car are hidden from a place. */
+  hidden(c: CarState, from: THREE.Vector3, enough = 7) {
+    if (this.inside(from, 0.35)) return 7;
+    const S = CARS[c.spec],
+      R = axes(c),
+      w = S.size[0] * 0.45,
+      l = S.size[2] * 0.36,
+      q = new THREE.Vector3();
+    let n = 0;
+    for (const [a, u, b] of [
+      [0, 0.25, 0],
+      [w, -0.25, l],
+      [-w, -0.25, l],
+      [w, -0.25, -l],
+      [-w, -0.25, -l],
+      [0, 0, l * 1.3],
+      [0, 0, -l * 1.3],
+    ]) {
+      const x = c.px + R.rx * a + R.ux * u + R.bx * b,
+        y = c.py + R.ry * a + R.uy * u + R.by * b,
+        z = c.pz + R.rz * a + R.uz * u + R.bz * b,
+        steps = Math.min(90, Math.ceil(Math.hypot(from.x - x, from.y - y, from.z - z) / 0.16));
+      for (let i = 1; i < steps; i++) {
+        const k = i / steps;
+        q.set(lerp(x, from.x, k), lerp(y, from.y, k), lerp(z, from.z, k));
+        if (this.T!.height(q.x, q.z) > q.y || this.inside(q, 0.04)) {
+          if (++n >= enough) return n;
+          break;
+        }
+      }
+    }
+    return n;
+  }
+  /** Lifts the camera, then moves it in, until the car can be seen from the chosen side. */
+  private dodge(c: CarState, head: number) {
+    const p = this.photo,
+      o = new THREE.Vector3();
+    let best = { pitch: p.pitch, dist: p.dist },
+      least = 99;
+    for (const near of [1, 0.75, 0.55])
+      for (const lift of [0, 0.1, 0.2, 0.32, 0.46, 0.62]) {
+        const pitch = Math.min(1.35, p.pitch + lift),
+          dist = Math.max(Math.min(p.dist, 3.4), p.dist * near),
+          n = this.hidden(c, this.place(c, head + p.yaw, pitch, dist, o), Math.min(7, least));
+        if (n < least) {
+          least = n;
+          best = { pitch, dist };
+        }
+        if (!n) return best;
+      }
+    return best;
+  }
+  /** Points the photo camera at the car from the clearest good angle. */
+  frameCar(c: CarState, want: View['photo']) {
+    const R = axes(c),
+      head = Math.atan2(-R.bx, R.bz),
+      o = new THREE.Vector3();
+    let least = 1e9;
+    [0, 0.35, -0.35, 0.7, -0.7, 1.2, -1.2, 1.7, -1.7, 2.3, -2.3, 3.1].forEach((turn, a) => {
+      for (const lift of [0, 0.1, 0.24, 0.42])
+        for (const near of [1, 0.8]) {
+          const q = { yaw: want.yaw + turn, pitch: want.pitch + lift, dist: want.dist * near, fov: want.fov },
+            taste = a * 0.12 + lift * 4 + (near < 1 ? 0.5 : 0);
+          if (taste >= least) continue;
+          const cost =
+            taste +
+            this.hidden(c, this.place(c, head + q.yaw, q.pitch, q.dist, o), Math.min(7, Math.ceil((least - taste) / 2))) * 2;
+          if (cost < least) {
+            least = cost;
+            this.photo = q;
+          }
+        }
+    });
+    this.cut();
+  }
   /** Trackside cameras for replays: each covers a stretch, then the next takes over. */
   private tv(c: CarState) {
     const t = this.T!.track,
@@ -345,7 +434,7 @@ export class View {
     for (let i = -30; i <= 30; i += 5) bend += t.sample(t.k, clamp(s + i, 0, t.n - 2));
     const side = bend > 0.02 ? -1 : bend < -0.02 ? 1 : n % 2 ? 1 : -1,
       T = this.T!,
-      h = [0.45, 2.2, 1.1, 4.5][kind];
+      tall = [0.45, 2.2, 1.1, 4.5][kind];
     let lat = 0,
       p = t.point(s),
       clear = -1; // take the spot with the fewest trees between it and the road
@@ -376,7 +465,9 @@ export class View {
       const a = t.point(s, lat * (1 - q / 6));
       y = Math.max(y, T.height(a.x, a.z) - 0.2);
     }
-    this.tvPos.set(p.x, y + h, p.z);
+    const q = Math.sign(lat),
+      behind = T.walls.some((w) => Math.sign(w.lat) === q && w.from < s + 45 && w.to > s - 45);
+    this.tvPos.set(p.x, y + (behind ? Math.max(tall, 2.4) : tall), p.z); // look over a rail, not through it
   }
   /** Turntable for menus: circles the parked car. */
   get stats() {

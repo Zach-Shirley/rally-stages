@@ -543,6 +543,11 @@ export class TreeView {
   private last = new THREE.Vector3(1e9, 0, 0);
   private lastR = 0;
   private textures: THREE.Texture[] = [];
+  /** For each kind: the crown's middle height, half height and half width before scaling. */ private crowns: [
+    number,
+    number,
+    number,
+  ][];
   constructor(T: Terrain) {
     this.T = T;
     const K = kinds(T.region.id),
@@ -550,6 +555,20 @@ export class TreeView {
       P = PALETTES[T.region.id],
       bark = { value: new THREE.Color(P.bark) };
     this.kindOf = new Uint8Array(n);
+    this.crowns = K.map(({ k }) => {
+      const p = k.near.attributes.position,
+        b = k.near.attributes.aBark;
+      let lo = 1e9,
+        hi = 0,
+        w = 0;
+      for (let i = 0; i < p.count; i++)
+        if (b.getX(i) < 0.5) {
+          lo = Math.min(lo, p.getY(i));
+          hi = Math.max(hi, p.getY(i));
+          w = Math.max(w, Math.hypot(p.getX(i), p.getZ(i)));
+        }
+      return [(lo + hi) / 2, (hi - lo) / 2, w];
+    });
     this.mats = new Float32Array(n * 16);
     this.tints = new Float32Array(n * 3);
     const m = new THREE.Matrix4(),
@@ -651,6 +670,23 @@ export class TreeView {
       this.chunks.push({ m: o, x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK, k: K[k].k });
       this.group.add(o);
     }
+  }
+  /** Whether a place is inside a trunk or a crown. */
+  hit(x: number, y: number, z: number, pad: number) {
+    const i0 = Math.floor(x / CELL),
+      j0 = Math.floor(z / CELL);
+    for (let i = i0 - 1; i <= i0 + 1; i++)
+      for (let j = j0 - 1; j <= j0 + 1; j++)
+        for (const n of this.cells.get(i * 8192 + j) ?? []) {
+          const t = this.T.trees[n],
+            d = Math.hypot(t.x - x, t.z - z);
+          if (d > 9) continue;
+          const [m, h, w] = this.crowns[this.kindOf[n]],
+            u = y - t.y;
+          if (d < 0.3 * t.h + pad && u > -1 && u < m * t.h) return true;
+          if ((d / (w * t.h * 0.92 + pad)) ** 2 + ((u - m * t.h) / (h * t.h * 0.95 + pad)) ** 2 < 1) return true;
+        }
+    return false;
   }
   update(p: THREE.Vector3) {
     for (const c of this.chunks) {

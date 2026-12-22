@@ -1,5 +1,5 @@
 // Plays the built game in one muted, hidden Chrome. Needs `npm run build` first. URL=... tests a live site instead.
-// Usage: node tests/browser.ts [keys] [menus] [season] [pad] [touch]
+// Usage: node tests/browser.ts [keys] [menus] [season] [pad] [touch] [champion]
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright';
@@ -267,6 +267,220 @@ const T: Record<string, () => Promise<string>> = {
     await c.close();
     return `ten stages and five services, place ${s.t} with ${s.pts} points`;
   },
+  /** Every button on every screen can be reached with the arrow keys or d-pad alone. */
+  async reach() {
+    const { c, p, errs } = await open({}, all),
+      done: string[] = [],
+      lost: string[] = [];
+    const check = async (name: string) => {
+      const r = await ev(p, (g) => {
+        const all = [...document.querySelectorAll<HTMLElement>('#menu button, #menu input')].filter((b) => b.offsetParent),
+          first = document.activeElement as HTMLElement,
+          seen = new Set([first]),
+          queue = [first];
+        while (queue.length) {
+          const b = queue.pop()!;
+          for (const way of ['up', 'down', 'left', 'right']) {
+            b.focus();
+            g.move(way);
+            const to = document.activeElement as HTMLElement;
+            if (!seen.has(to)) {
+              seen.add(to);
+              queue.push(to);
+            }
+          }
+        }
+        first.focus();
+        return { n: all.length, lost: all.filter((b) => !seen.has(b)).map((b) => b.dataset.do ?? b.tagName) };
+      });
+      done.push(`${name} ${r.n}`);
+      if (r.lost.length) lost.push(`${name}: ${r.lost.join(', ')}`);
+    };
+    await check('home');
+    for (const s of ['stages', 'garage', 'settings', 'season']) {
+      await ev(p, `(g) => g.act('${s}')` as any);
+      await check(s);
+      await ev(p, (g) => g.act('home'));
+    }
+    await act(p, 'season');
+    await act(p, 'newseason');
+    await check('hub');
+    await act(p, 'driveseason');
+    await until(p, 'drive');
+    await p.keyboard.press('Escape');
+    await until(p, 'paused');
+    await check('pause');
+    await act(p, 'photo');
+    await check('photo');
+    await act(p, 'endphoto');
+    await act(p, 'resume');
+    await ev(p, (g) => {
+      g.auto('club');
+      Object.assign(g.run.car.damage, { engine: 0.5, steering: 0.4, suspension: 0.3, body: 0.6 });
+      g.skip(400);
+    });
+    await until(p, 'result');
+    await check('result');
+    await act(p, 'replay');
+    await check('replay');
+    await act(p, 'endreplay');
+    await act(p, 'continue');
+    await until(p, 'menu');
+    await check('service');
+    assert.deepEqual(lost, []);
+    assert.deepEqual(errs, []);
+    await c.close();
+    return done.join(', ') + ' buttons';
+  },
+  /** A whole championship with nothing but key presses, menus included: crashes and repairs, a retirement and two reloads. About 30 minutes, so it only runs when named. */
+  async champion() {
+    const { c, p, errs } = await open(),
+      log: string[] = [];
+    /** Walks the highlight to a button with the arrow keys, then presses Enter. */
+    const choose = async (what: string) => {
+      for (let i = 0; i < 40; i++) {
+        const go = await p.evaluate((w) => {
+          const to = document.querySelector<HTMLElement>(`#menu [data-do="${w}"]`),
+            at = document.activeElement as HTMLElement;
+          if (!to) return 'none';
+          if (at === to) return '';
+          const a = at.getBoundingClientRect(),
+            b = to.getBoundingClientRect(),
+            dx = b.x + b.width / 2 - a.x - a.width / 2,
+            dy = b.y + b.height / 2 - a.y - a.height / 2,
+            tall = Math.abs(dy) > (a.height + b.height) / 2 - 4;
+          return tall ? (dy > 0 ? 'ArrowDown' : 'ArrowUp') : dx > 0 ? 'ArrowRight' : 'ArrowLeft';
+        }, what);
+        if (go === 'none') throw new Error('no button ' + what);
+        if (!go) {
+          await p.keyboard.press('Enter');
+          return;
+        }
+        await p.keyboard.press(go);
+        await p.waitForTimeout(60);
+      }
+      throw new Error('arrow keys cannot reach ' + what);
+    };
+    const held = new Set<string>(),
+      hold = async (k: string, on: boolean) => {
+        if (on === held.has(k)) return;
+        await (on ? p.keyboard.down(k) : p.keyboard.up(k));
+        if (on) held.add(k);
+        else held.delete(k);
+      },
+      free = async () => {
+        for (const k of [...held]) await hold(k, false);
+      },
+      season = () => p.evaluate(() => JSON.parse(localStorage.getItem('rally-stages:save')!).season);
+    await choose('season');
+    await choose('level:relaxed');
+    await choose('newseason');
+    for (let leg = 0; leg < 10; leg++) {
+      await choose('driveseason');
+      await until(p, 'drive', 60000);
+      const name = await ev(p, (g) => g.info.stage),
+        wear = await ev(p, (g) => ({ ...g.run.car.damage, dents: 0 }));
+      await ev(p, (g) => {
+        g.auto('keys');
+        g.watch = g.robot;
+        g.robot = null;
+      });
+      let pressed = -9,
+        rams = 0;
+      while ((await ev(p, (g) => g.info.state)) === 'drive') {
+        const w = await ev(p, (g) => ({
+          ...g.watch.drive(g.run.car, 0.03),
+          phase: g.run.phase,
+          t: g.run.time,
+          v: Math.hypot(g.run.car.vx, g.run.car.vz),
+          hurt: g.run.car.damage.engine,
+        }));
+        // On two stages, drive at the scenery on purpose for a while so there is something to mend
+        const ram = (leg === 0 || leg === 6) && w.t > 12 && w.t < 60 && w.hurt < 0.3;
+        if (ram) rams++;
+        await hold('ArrowLeft', !ram && w.steer < -0.3);
+        await hold('ArrowRight', ram ? w.t % 6 > 4.6 : w.steer > 0.3);
+        await hold('w', ram || (w.throttle > 0.4 && w.phase !== 'countdown'));
+        await hold('s', !ram && w.brake > 0.3);
+        if ((w.recover || (ram && w.v < 1)) && w.t > pressed + 2) {
+          pressed = w.t;
+          await p.keyboard.press('r');
+        }
+        if (leg === 3 && w.t > 25) {
+          await free();
+          await p.keyboard.press('Escape');
+          await until(p, 'paused');
+          await choose('retire');
+          await snap(p, 'retire');
+          await p.keyboard.press('Enter');
+          await until(p, 'result');
+          break;
+        }
+        if (leg === 5 && w.t > 20 && !log.some((l) => l.includes('reloaded'))) {
+          // Close the page in the middle of a stage: the season must come back at the same stage
+          await free();
+          const was = await season();
+          await p.reload();
+          await until(p, 'menu', 60000);
+          assert.deepEqual(await season(), was);
+          log.push('reloaded in the middle of ' + name);
+          await choose('season');
+          await choose('driveseason');
+          await until(p, 'drive', 60000);
+          await ev(p, (g) => {
+            g.auto('keys');
+            g.watch = g.robot;
+            g.robot = null;
+          });
+          pressed = -9;
+        }
+        await p.waitForTimeout(16);
+      }
+      await free();
+      await until(p, 'result');
+      const o = await ev(p, (g) => ({
+        t: g.outcome.time,
+        out: g.outcome.retired,
+        place: g.outcome.rows.findIndex((r: any) => r.me) + 1,
+        rec: g.run.recoveries,
+        dmg: Object.entries(g.run.car.damage)
+          .filter(([k]) => k !== 'dents')
+          .map(([k, v]) => k + ' ' + Math.round((v as number) * 100))
+          .join(', '),
+      }));
+      console.log(
+        `  ${leg + 1} ${name}: ${o.out ? 'retired, given ' : ''}${o.t.toFixed(1)} s, place ${o.place}, ${o.rec} recoveries, started with engine ${Math.round(wear.engine * 100)}, ended with ${o.dmg}`,
+      );
+      if (leg === 3) await snap(p, 'retired');
+      await p.waitForTimeout(400);
+      await choose('continue');
+      await until(p, 'menu');
+      if (leg % 2 === 0) {
+        if (leg === 0 || leg === 6) {
+          await p.reload(); // at service, before anything is mended
+          await until(p, 'menu', 60000);
+          await choose('season');
+        }
+        const before = (await season()).wear;
+        for (const k of ['engine', 'steering', 'suspension', 'body'])
+          if (await p.locator(`[data-do="mend:${k}"]`).count()) await choose('mend:' + k);
+        if (leg === 0) await snap(p, 'champion-service');
+        await choose('serviced');
+        const after = (await season()).wear;
+        if (before.engine > 0.02) {
+          assert.ok(after.engine < before.engine);
+          log.push(`engine mended from ${Math.round(before.engine * 100)} to ${Math.round(after.engine * 100)}% worn`);
+        }
+      } else await choose(leg === 9 ? 'finale' : 'hub');
+    }
+    await snap(p, 'champion');
+    const s = await season();
+    assert.ok(s.done);
+    assert.equal(s.history.length, 5);
+    assert.deepEqual(errs, []);
+    await c.close();
+    return `ten stages by key presses, ${s.points[0]} points, places ${s.history.map((h: any) => h.order.indexOf(0) + 1).join(' ')}; ${log.join('; ')}`;
+  },
   async pad() {
     const { c, p, errs } = await open({}, all);
     await p.evaluate(() => {
@@ -383,7 +597,7 @@ const T: Record<string, () => Promise<string>> = {
   },
 };
 let bad = 0;
-const parts = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(T);
+const parts = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(T).filter((k) => k !== 'champion');
 for (const n of parts) {
   const t = Date.now();
   try {

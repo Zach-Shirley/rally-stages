@@ -9,7 +9,18 @@ import { Driver, SKILLS } from './sim/driver.ts';
 import { clamp } from './sim/math.ts';
 import { readRoad } from './sim/notes.ts';
 import { RECOVER_COST, Run } from './sim/run.ts';
-import { RIVALS, finishLeg, newSeason, rivalTimes, service, stageOf, standings, type Level, type Wear } from './sim/season.ts';
+import {
+  RIVALS,
+  finishLeg,
+  newSeason,
+  retireTime,
+  rivalTimes,
+  service,
+  stageOf,
+  standings,
+  type Level,
+  type Wear,
+} from './sim/season.ts';
 import { STAGES, buildStage, type Stage } from './sim/stages.ts';
 import { Ghost, Tape } from './sim/tape.ts';
 import type { Terrain } from './sim/terrain.ts';
@@ -17,6 +28,7 @@ import { CAMS, QUALITY, View, type CamMode } from './render/view.ts';
 import { Sound } from './ui/audio.ts';
 import { Hud } from './ui/hud.ts';
 import { Controls, type Action } from './ui/input.ts';
+import { clock } from './ui/icons.ts';
 import * as M from './ui/menus.ts';
 import { HELP, Save, type Settings } from './ui/save.ts';
 
@@ -298,6 +310,10 @@ class Game {
     else if (screen === 'finale' && k) this.put(M.finale(k));
     else if (screen === 'result' && this.outcome) this.put(M.result(this.outcome));
   }
+  /** Keeps the highlight on a button after its screen is drawn again. */
+  private stay(what: string) {
+    this.menu.querySelector<HTMLElement>(`[data-do="${what}"]`)?.focus({ preventScroll: true });
+  }
   private leave(screen: string) {
     q('#hud').hidden = q('#corner').hidden = q('#touch').hidden = true;
     this.view.renderer.domElement.classList.remove('dim');
@@ -422,6 +438,7 @@ class Game {
       case 'level':
         this.level = b as Level;
         this.go('season');
+        this.stay(what);
         break;
       case 'newseason':
         D.season = newSeason(D.car, D.livery[D.car] ?? 0, this.level, Math.floor(Math.random() * 1e6));
@@ -440,6 +457,15 @@ class Game {
         }
         break;
       }
+      case 'retire': {
+        const w = this.menu.querySelector<HTMLElement>('[data-do=retire]');
+        if (!w || !this.seasonDrive || this.state !== 'paused') break;
+        if (!w.dataset.sure) {
+          w.dataset.sure = '1';
+          w.innerHTML = `Really retire? You get ${clock(retireTime(D.season!))}`;
+        } else this.finish(true);
+        break;
+      }
       case 'driveseason':
         this.drive(stageOf(D.season!), true);
         break;
@@ -454,6 +480,7 @@ class Game {
         const k = b as keyof Wear;
         this.parts = this.parts.includes(k) ? this.parts.filter((p) => p !== k) : [...this.parts, k];
         this.go('service');
+        this.stay(what);
         break;
       }
       case 'serviced':
@@ -491,8 +518,7 @@ class Game {
         this.stopReplay();
         this.state = 'result';
         this.view.mode = 'free';
-        this.view.photo = { yaw: 2.3, pitch: 0.12, dist: 7, fov: 40 };
-        this.view.cut();
+        this.view.frameCar(this.show, { yaw: 2.3, pitch: 0.12, dist: 7, fov: 40 });
         this.go('result');
         break;
       case 'play':
@@ -611,7 +637,7 @@ class Game {
             ? Math.max(0, Math.abs(dx) - (r.width + p.width) / 2)
             : Math.max(0, Math.abs(dy) - (r.height + p.height) / 2);
       if (along < 6) continue;
-      const d = along + side * 3;
+      const d = along + side * (a === 'up' || a === 'down' ? 0.3 : 3); // going up and down, the next row wins even if it is off to one side
       if (d < best) {
         best = d;
         to = b;
@@ -664,8 +690,7 @@ class Game {
     this.controls.release();
     q('#hud').hidden = q('#corner').hidden = q('#touch').hidden = true;
     this.view.mode = 'free';
-    this.view.photo = { yaw: 2.5, pitch: 0.14, dist: 6.5, fov: 42 };
-    this.view.cut();
+    this.view.frameCar(this.show, { yaw: 2.5, pitch: 0.14, dist: 6.5, fov: 42 });
     this.put(M.photoBar());
   }
   private endPhoto() {
@@ -945,21 +970,24 @@ class Game {
     if (this.seasonDrive && k) return (Math.min(...rivalTimes(k)) * (n + 1)) / 3;
     return this.save.data.best[this.stage.id]?.[this.car]?.splits[n] ?? null;
   }
-  private finish() {
+  private finish(retired = false) {
     const r = this.run!,
       k = this.seasonDrive ? this.save.data.season : null,
       before = this.save.data.best[this.stage.id]?.[this.car]?.time ?? null,
-      f = this.save.finish(this.stage.id, this.car, r.total, r.splits, this.tape!.pack());
+      total = retired && k ? retireTime(k) : r.total,
+      f = retired
+        ? { record: false, medal: 0, opened: [] }
+        : this.save.finish(this.stage.id, this.car, r.total, r.splits, this.tape!.pack());
     let rows: M.Outcome['rows'] = [],
       ended = false;
     if (k) {
       const t = rivalTimes(k);
       rows = [
-        { name: 'You', time: r.total, me: true, color: '#1f2f55' },
+        { name: 'You', time: total, me: true, color: '#1f2f55' },
         ...RIVALS.map((q, i) => ({ name: q.name, time: t[i], me: false, color: q.color })),
       ].sort((a, b) => a.time - b.time);
       const { engine, steering, suspension, body } = r.car.damage;
-      ended = finishLeg(k, r.total, { engine, steering, suspension, body });
+      ended = finishLeg(k, total, { engine, steering, suspension, body });
       if (k.done) {
         const p = standings(k).indexOf(0) + 1;
         this.save.data.titles[k.level] = Math.min(this.save.data.titles[k.level] ?? 9, p);
@@ -969,8 +997,9 @@ class Game {
     this.outcome = {
       S: this.stage,
       car: this.car,
-      time: r.total,
-      penalty: r.penalty,
+      time: total,
+      retired,
+      penalty: retired ? 0 : r.penalty,
       splits: r.splits,
       medal: f.medal,
       record: f.record,
@@ -984,8 +1013,7 @@ class Game {
     this.state = 'result';
     q('#touch').hidden = q('#corner').hidden = q('#hud').hidden = true;
     this.view.mode = 'free';
-    this.view.photo = { yaw: 2.3, pitch: 0.12, dist: 7, fov: 40 };
-    this.view.cut();
+    this.view.frameCar(this.show, { yaw: 2.3, pitch: 0.12, dist: 7, fov: 40 });
     this.go('result');
     if (this.save.works === false) this.tell('This browser did not save that time.', 4);
   }

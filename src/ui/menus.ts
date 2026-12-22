@@ -162,12 +162,13 @@ export function settings(s: Save, back: string): string {
     <div class="card keys"><h3>Controls</h3><dl><dt>W S or ↑ ↓</dt><dd>Throttle and brake</dd><dt>A D or ← →</dt><dd>Steer</dd><dt>Space</dt><dd>Handbrake</dd><dt>R</dt><dd>Back on the road, +5 s</dd><dt>Backspace</dt><dd>Restart the stage</dd><dt>C</dt><dd>Change view</dd><dt>F</dt><dd>Photo mode</dd><dt>M</dt><dd>Mute</dd><dt>Esc or P</dt><dd>Pause</dd></dl><p class="soft">Gamepad: right trigger to go, left trigger to stop, A handbrake, B recover, Y view.</p><h3>Co-driver</h3><dl><dt>1 to 6</dt><dd>Very slow to nearly flat out</dd><dt>HP</dt><dd>Hairpin</dd><dt>into</dt><dd>The next corner follows at once</dd><dt>!</dt><dd>Take care, harder than it looks</dd><dt>⌒</dt><dd>Crest: you cannot see over it</dd></dl>${btn('wipe', 'Erase all progress', 'plain')}</div></div>`;
 }
 export const pause = (season: boolean, S: Stage) =>
-  `<div class="box"><h2>Paused</h2><p>${S.name}</p>${btn('resume', 'Carry on', 'go')}${season ? '' : btn('retry', 'Start again')}${btn('photo', 'Photo mode')}${btn('settings:pause', 'Settings')}${btn('quit', season ? 'Leave (this stage starts again later)' : 'Leave the stage')}</div>`;
+  `<div class="box"><h2>Paused</h2><p>${S.name}</p>${btn('resume', 'Carry on', 'go')}${season ? '' : btn('retry', 'Start again')}${btn('photo', 'Photo mode')}${btn('settings:pause', 'Settings')}${season ? btn('retire', 'Retire from this stage') : ''}${btn('quit', season ? 'Leave (this stage starts again later)' : 'Leave the stage')}</div>`;
 export interface Outcome {
   S: Stage;
   car: CarId;
   time: number;
   penalty: number;
+  /** Gave up on a championship stage. */ retired: boolean;
   splits: number[];
   medal: number;
   record: boolean;
@@ -184,11 +185,11 @@ export function result(o: Outcome): string {
   const body = o.season
     ? `<ol class="table">${o.rows.map((r, i) => `<li class="${r.me ? 'me' : ''}"><span>${i + 1}</span><i style="background:${r.color}"></i><b>${r.name}</b><em>${i ? delta(r.time - o.rows[0].time) : clock(r.time)}</em></li>`).join('')}</ol>`
     : `<ul class="targets">${[3, 2, 1].map((k) => `<li class="${o.medal >= k ? 'got' : ''}">${medal(k)}<b>${clock(m[3 - k])}</b></li>`).join('')}</ul><p>${o.record ? (o.before === null ? 'Your first time here.' : `A new best, ${Math.abs(o.time - o.before).toFixed(2)} s faster.`) : `${(o.time - o.before!).toFixed(2)} s off your best.`} ${next ? `${(o.time - next).toFixed(2)} s from ${names[o.medal + 1].toLowerCase()}.` : ''}</p>`;
-  return `<div class="box wide"><h2>${o.season ? `Stage ${o.ended ? 2 : 1}: ${placeText(o.rows.findIndex((r) => r.me) + 1)}` : names[o.medal]}</h2><p>${o.S.name} in the ${CARS[o.car].name}</p><p class="time">${clock(o.time)}</p>${o.penalty ? `<p class="soft">Includes ${o.penalty} s for getting back on the road.</p>` : ''}${body}${o.opened.map((c) => `<p class="news">New car: the ${CARS[c].name} is in your garage.</p>`).join('')}<div class="acts">${o.season ? btn('continue', o.ended ? 'Rally result' : 'To service', 'go') : btn('retry', 'Again', 'go') + (o.medal ? btn('nextstage', 'Next stage') : '')}${btn('replay', 'Watch replay')}${o.season ? '' : btn('stages', 'All stages')}</div></div>`;
+  return `<div class="box wide"><h2>${o.season ? `Stage ${o.ended ? 2 : 1}: ${placeText(o.rows.findIndex((r) => r.me) + 1)}` : names[o.medal]}</h2><p>${o.S.name} in the ${CARS[o.car].name}</p>${o.retired ? '<p class="soft">Retired. You are given the slowest time plus one minute.</p>' : ''}<p class="time">${clock(o.time)}</p>${o.penalty ? `<p class="soft">Includes ${o.penalty} s for getting back on the road.</p>` : ''}${body}${o.opened.map((c) => `<p class="news">New car: the ${CARS[c].name} is in your garage.</p>`).join('')}<div class="acts">${o.season ? btn('continue', o.ended ? 'Rally result' : 'To service', 'go') : btn('retry', 'Again', 'go') + (o.medal ? btn('nextstage', 'Next stage') : '')}${btn('replay', 'Watch replay')}${o.season ? '' : btn('stages', 'All stages')}</div></div>`;
 }
 export const placeText = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
 export function seasonStart(s: Save, level: string): string {
-  return `${head('Championship')}<div class="card set"><h3>Five rallies, ten stages</h3><p>Each rally has two stages. Your times are added together, and damage stays with the car until you mend it at service. Leaving a stage early starts that stage again.</p><p>You will drive the <b>${CARS[s.data.car].name}</b>. The seven rivals use the same class of car, so any car can win.</p><div class="levels">${Object.entries(
+  return `${head('Championship')}<div class="card set"><h3>Five rallies, ten stages</h3><p>Each rally has two stages. Your times are added together, and damage stays with the car until you mend it at service. If the car is finished, retire from the pause menu and carry on with the season. Leaving a stage early starts that stage again.</p><p>You will drive the <b>${CARS[s.data.car].name}</b>. The seven rivals use the same class of car, so any car can win.</p><div class="levels">${Object.entries(
     LEVELS,
   )
     .map(([k, l]) =>

@@ -1,5 +1,6 @@
 // Things beside the road: arches, arrows, tape, crowds, walls, bales, houses and rocks. All placed from the road itself.
 import * as THREE from 'three';
+import { Solids } from './solids.ts';
 import { SURFACE_IDS } from '../sim/surfaces.ts';
 import { clamp, lerp, rng } from '../sim/math.ts';
 import type { Terrain } from '../sim/terrain.ts';
@@ -184,6 +185,7 @@ function bannerTexture(text: string, bg: string, fg: string): THREE.CanvasTextur
 
 export class Props {
   group = new THREE.Group();
+  solids = new Solids();
   private trash: { dispose(): void }[] = [];
   constructor(T: Terrain, name: string, seed: number, crowd = 1) {
     const t = T.track,
@@ -218,6 +220,7 @@ export class Props {
       for (const q of [-1, 1]) {
         const e = spot(s, q * half),
           dy = e.y - p.y;
+        this.solids.add(e.x, e.z, e.h, 0.36, 0.36, e.y - 1, p.y + 5.7);
         put(new THREE.BoxGeometry(0.62, 5.2 - dy, 0.62), bg, at(q * half, (5.2 + dy) / 2 - 0.3, 0));
         put(new THREE.BoxGeometry(0.64, 0.5, 0.64), fg, at(q * half, 1.4, 0));
         put(new THREE.BoxGeometry(0.64, 0.5, 0.64), fg, at(q * half, 2.9, 0));
@@ -233,6 +236,7 @@ export class Props {
         }
       }
       put(new THREE.BoxGeometry(half * 2 + 0.6, 1.0, 0.6), bg, at(0, 5.2, 0));
+      this.solids.add(p.x, p.z, p.h, half + 0.3, 0.4, p.y + 4.6, p.y + 5.8);
       const tex = bannerTexture(text, bg, fg),
         m = dress(new THREE.MeshLambertMaterial({ map: tex }), 'banner'),
         g = new THREE.PlaneGeometry(half * 2 + 0.5, 0.94);
@@ -257,6 +261,7 @@ export class Props {
             e = spot(s, outside * (t.sample(t.half, s) + 2.1)),
             face = e.h - c.dir * 0.75;
           boards.push(at(e.x, e.y + 0.95, e.z, 0, -face, 0).multiply(new THREE.Matrix4().makeScale(c.dir, 1, 1)));
+          this.solids.add(e.x, e.z, face, 0.8, 0.1, e.y + 0.5, e.y + 1.4);
           const b = yard.at(e.x, e.z);
           for (const q of [-0.5, 0.5])
             b.box(0.07, 1.5, 0.07, e.x + Math.cos(face) * q, e.y + 0.5, e.z + Math.sin(face) * q, '#5b4a3c');
@@ -266,6 +271,7 @@ export class Props {
         for (let i = 0; i < 3; i++) {
           const s = (c.from + c.to) / 2 + (i - 1) * 2.1,
             e = spot(s, c.dir * (t.sample(t.half, s) + 1.6));
+          this.solids.add(e.x, e.z, e.h, 0.4, 0.75, e.y - 0.5, e.y + 0.6);
           yard.at(e.x, e.z).box(0.8, 0.62, 1.5, e.x, e.y + 0.28, e.z, i % 2 ? '#d9b45a' : '#cfa94e', -e.h);
         }
       // Crowds stand well outside, behind tape
@@ -277,6 +283,7 @@ export class Props {
             l = lat + outside * r() * 4.5,
             e = spot(s, l);
           if (!clear(e.x, e.z, t.half[Math.floor(s)] + 4.5) || Math.abs(e.y - t.y[Math.floor(s)]) > 4.5) continue;
+          this.solids.add(e.x, e.z, 0, 0.3, 0.3, e.y, e.y + 1.8);
           person(
             yard.at(e.x, e.z),
             at(e.x, e.y - 0.03, e.z, 0, -e.h + (outside > 0 ? Math.PI / 2 : -Math.PI / 2) + (r() - 0.5) * 0.9),
@@ -291,6 +298,7 @@ export class Props {
       for (let i = 0; i < 16 * crowd; i++) {
         const side = i % 2 ? 1 : -1,
           e = spot(s + (r() - 0.5) * 26, side * (6.4 + r() * 3.2));
+        this.solids.add(e.x, e.z, 0, 0.3, 0.3, e.y, e.y + 1.8);
         person(yard.at(e.x, e.z), at(e.x, e.y - 0.03, e.z, 0, -e.h - (side * Math.PI) / 2), r, snow);
       }
     for (const [a, b, lat] of tape) {
@@ -341,6 +349,15 @@ export class Props {
           mx = (a.x + b.x) / 2,
           mz = (a.z + b.z) / 2,
           tilt = Math.atan2(b.y - a.y, L);
+        this.solids.add(
+          mx,
+          mz,
+          ang,
+          w.kind === 'stone' ? 0.27 : 0.08,
+          L / 2,
+          Math.min(a.y, b.y) - 1,
+          Math.max(a.y, b.y) + w.h + 0.1,
+        );
         if (w.kind === 'stone') {
           const c = new THREE.Color(P.rock[0]).lerp(new THREE.Color(P.rock[1]), r() * 0.8).multiplyScalar(0.92 + r() * 0.2),
             h = w.h * (0.94 + r() * 0.1);
@@ -386,6 +403,7 @@ export class Props {
       g.computeVertexNormals();
       const b = yard.at(e.x, e.z),
         c = new THREE.Color(P.rock[0]).lerp(new THREE.Color(P.rock[1]), r());
+      this.solids.add(e.x, e.z, 0, k * 1.1, k * 1.1, e.y - k, e.y + k * 0.95);
       b.add(g, c, at(e.x, e.y + k * 0.1, e.z, r() * 0.4, r() * 6));
       if (snow) b.add(new THREE.SphereGeometry(k * 0.85, 9, 5, 0, 6.3, 0, 1.3), '#f4f8ff', at(e.x, e.y + k * 0.28, e.z));
     }
@@ -408,7 +426,9 @@ export class Props {
         if (Math.hypot(q.x - e.x, q.z - e.z) < 7.5) tree = true;
       });
       if (tree && tries < 300) continue;
-      house(yard.at(e.x, e.z), at(e.x, Math.min(...hs) + 0.5, e.z, 0, -e.h + Math.PI / 2 + (r() - 0.5) * 0.5), r, id);
+      const turn = -e.h + Math.PI / 2 + (r() - 0.5) * 0.5;
+      this.solids.add(e.x, e.z, -turn, 5.4, 4.2, e.y - 3, e.y + 6.5);
+      house(yard.at(e.x, e.z), at(e.x, Math.min(...hs) + 0.5, e.z, 0, turn), r, id);
       i++;
     }
     void SURFACE_IDS;

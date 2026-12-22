@@ -28,6 +28,7 @@ import {
   medalTimes,
   newSeason,
   rivalTimes,
+  retireTime,
   service,
   standings,
   stageOf,
@@ -341,6 +342,20 @@ const tests: Record<string, () => string> = {
     return Object.entries(t)
       .map(([k, v]) => `${k}: place ${v.toFixed(1)}`)
       .join('; ');
+  },
+  'retiring from a stage puts you last there, and the season goes on'() {
+    const k = newSeason('pip', 0, 'close', 5),
+      slow = Math.max(...rivalTimes(k)),
+      given = retireTime(k);
+    assert.ok(given > slow);
+    assert.equal(finishLeg(k, given, { engine: 0.9, steering: 0, suspension: 0, body: 0 }), false);
+    assert.equal(k.wear.engine, 0.9);
+    assert.equal(k.leg, 1);
+    assert.equal(finishLeg(k, retireTime(k), newSeason('pip', 0, 'close', 1).wear), true);
+    assert.equal(k.history[0].order.indexOf(0), 7);
+    assert.equal(k.points[0], 4);
+    assert.equal(k.round, 1);
+    return `given ${given.toFixed(0)} s against ${slow.toFixed(0)} s for the slowest rival`;
   },
   'service mends in order and never overspends'() {
     const w = { engine: 1, steering: 1, suspension: 0.5, body: 1 },
