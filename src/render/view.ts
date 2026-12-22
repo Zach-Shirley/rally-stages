@@ -16,7 +16,7 @@ export type CamMode = 'chase' | 'far' | 'bonnet' | 'tv' | 'free';
 export const CAMS: CamMode[] = ['chase', 'far', 'bonnet'];
 export interface Quality { shadow: number; trees: number; far: number; grass: number; scale: number; dust: number; detail: number }
 export const QUALITY: Record<'low' | 'medium' | 'high', Quality> = {
-  low: { shadow: 1024, trees: 45, far: 600, grass: 0, scale: 0.8, dust: 0.5, detail: 0.6 },
+  low: { shadow: 1024, trees: 24, far: 450, grass: 0, scale: 0.62, dust: 0.4, detail: 0.6 },
   medium: { shadow: 2048, trees: 80, far: 850, grass: 30, scale: 1, dust: 0.8, detail: 0.85 },
   high: { shadow: 2048, trees: 125, far: 1250, grass: 42, scale: 1.5, dust: 1, detail: 1.2 },
 };

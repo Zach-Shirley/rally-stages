@@ -136,7 +136,7 @@ class Game {
   }
   // --- Every frame
   private loop(now: number) {
-    requestAnimationFrame((t) => this.loop(t)); const ms = now - this.last; if (ms < 1000 / 64) return; this.last = now; if (this.lostAt || this.state === 'loading' || !this.terrain) return; const dt = Math.min(ms / 1000, 0.1); this.pace(ms); this.controls.poll(now); this.tick(dt, now); }
+    requestAnimationFrame((t) => this.loop(t)); const ms = now - this.last; if (ms < 9.5) return; /* fast screens get every second or third picture */ this.last = now; if (this.lostAt || this.state === 'loading' || !this.terrain) return; const dt = Math.min(ms / 1000, 0.1); this.pace(ms); this.controls.poll(now); this.tick(dt, now); }
   private tick(dt: number, now: number) {
     let moving = 0; const s = this.state;
     if (s === 'menu' && this.demo) { moving = dt; this.view.shift = this.view.mode === 'free' ? 0.2 : 0; if (this.pilot) { this.demo.advance(dt, this.pilot.drive(this.demo.car, dt), HELP.full.a); if (this.demo.phase === 'finished' || this.demo.time > 600) this.attract(this.screen); } else this.view.photo.yaw += dt * 0.12; }
