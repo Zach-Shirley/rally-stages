@@ -11,6 +11,8 @@ import { readRoad } from './sim/notes.ts';
 import { RECOVER_COST, Run } from './sim/run.ts';
 import {
   RIVALS,
+  SERVICE,
+  cost,
   finishLeg,
   newSeason,
   retireTime,
@@ -478,7 +480,8 @@ class Game {
         break;
       case 'mend': {
         const k = b as keyof Wear;
-        this.parts = this.parts.includes(k) ? this.parts.filter((p) => p !== k) : [...this.parts, k];
+        if (this.parts.includes(k)) this.parts = this.parts.filter((p) => p !== k);
+        else if (this.parts.reduce((t, p) => t + cost(p, D.season!.wear), 0) < SERVICE) this.parts = [...this.parts, k];
         this.go('service');
         this.stay(what);
         break;
@@ -583,7 +586,10 @@ class Game {
       if (a === 'camera') this.camera();
       if (a === 'photo') this.photo();
       if (a === 'recover' && this.run?.phase === 'driving') this.recover();
-      if (a === 'restart' && !this.seasonDrive) this.begin();
+      if (a === 'restart') {
+        if (this.seasonDrive) this.hud.message('No restarts in a championship', 2.6);
+        else this.begin();
+      }
       return;
     }
     if (s === 'photo') {
@@ -922,7 +928,7 @@ class Game {
       const n = this.splitN - 1,
         ref = this.reference(n),
         d = ref === null ? null : r.splits[n] - ref;
-      this.hud.split(d, n + 1);
+      this.hud.split(d, n + 1, this.seasonDrive ? 'to the quickest' : 'to your best');
       this.sound.ui(d === null || d <= 0 ? 'split' : 'slow');
     }
     const c = r.car,
@@ -974,7 +980,8 @@ class Game {
     const r = this.run!,
       k = this.seasonDrive ? this.save.data.season : null,
       before = this.save.data.best[this.stage.id]?.[this.car]?.time ?? null,
-      total = retired && k ? retireTime(k) : r.total,
+      most = k ? retireTime(k) : Infinity,
+      total = retired ? most : Math.min(r.total, most),
       f = retired
         ? { record: false, medal: 0, opened: [] }
         : this.save.finish(this.stage.id, this.car, r.total, r.splits, this.tape!.pack());
@@ -999,7 +1006,8 @@ class Game {
       car: this.car,
       time: total,
       retired,
-      penalty: retired ? 0 : r.penalty,
+      capped: !retired && r.total > most ? r.total : 0,
+      penalty: retired || r.total > most ? 0 : r.penalty,
       splits: r.splits,
       medal: f.medal,
       record: f.record,

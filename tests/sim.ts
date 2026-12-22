@@ -355,6 +355,8 @@ const tests: Record<string, () => string> = {
     assert.equal(k.history[0].order.indexOf(0), 7);
     assert.equal(k.points[0], 4);
     assert.equal(k.round, 1);
+    finishLeg(k, 9999, k.wear);
+    assert.ok(k.times[0][0] < 400); // a very slow finish is never worse than retiring
     return `given ${given.toFixed(0)} s against ${slow.toFixed(0)} s for the slowest rival`;
   },
   'service mends in order and never overspends'() {

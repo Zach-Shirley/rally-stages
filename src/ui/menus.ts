@@ -45,7 +45,7 @@ export function home(s: Save): string {
       k && !k.done
         ? `Rally ${k.round + 1} of ${ROUNDS.length}: ${REGIONS[ROUNDS[k.round].region].name}`
         : 'Five rallies against seven rivals';
-  return `<div class="home"><h1><span>Rally</span> Stages</h1><p class="lead">Ten roads. Five cars. Listen to your co-driver.</p><nav>${s.data.runs === 0 ? btn('quick', '<b>Drive</b><small>Charcoal Burn, in the Pip</small>', 'big go') : ''}${btn('season', `<b>Championship</b><small>${next}</small>`, 'big' + (s.data.runs ? ' go' : ''))}${btn('stages', `<b>Single stage</b><small>${s.stars} of 30 stars</small>`, 'big')}${btn('garage', '<b>Garage</b><small>Choose a car and its colours</small>', 'big')}${btn('settings', '<b>Settings</b><small>Help, sound and graphics</small>', 'big')}</nav></div>`;
+  return `<div class="home"><h1><span>Rally</span> Stages</h1><p class="lead">Ten roads. Five cars. Listen to your co-driver.</p><nav>${s.data.runs === 0 && !k ? btn('quick', '<b>Drive</b><small>Charcoal Burn, in the Pip</small>', 'big go') : ''}${btn('season', `<b>Championship</b><small>${next}</small>`, 'big' + (s.data.runs || k ? ' go' : ''))}${btn('stages', `<b>Single stage</b><small>${s.stars} of 30 stars</small>`, 'big')}${btn('garage', '<b>Garage</b><small>Choose a car and its colours</small>', 'big')}${btn('settings', '<b>Settings</b><small>Help, sound and graphics</small>', 'big')}</nav></div>`;
 }
 export function stages(s: Save, pick: string): string {
   const S = STAGES.find((q) => q.id === pick) ?? STAGES[0],
@@ -168,6 +168,7 @@ export interface Outcome {
   car: CarId;
   time: number;
   penalty: number;
+  /** The real time, when it was slower than a season stage can count for. */ capped: number;
   /** Gave up on a championship stage. */ retired: boolean;
   splits: number[];
   medal: number;
@@ -185,11 +186,11 @@ export function result(o: Outcome): string {
   const body = o.season
     ? `<ol class="table">${o.rows.map((r, i) => `<li class="${r.me ? 'me' : ''}"><span>${i + 1}</span><i style="background:${r.color}"></i><b>${r.name}</b><em>${i ? delta(r.time - o.rows[0].time) : clock(r.time)}</em></li>`).join('')}</ol>`
     : `<ul class="targets">${[3, 2, 1].map((k) => `<li class="${o.medal >= k ? 'got' : ''}">${medal(k)}<b>${clock(m[3 - k])}</b></li>`).join('')}</ul><p>${o.record ? (o.before === null ? 'Your first time here.' : `A new best, ${Math.abs(o.time - o.before).toFixed(2)} s faster.`) : `${(o.time - o.before!).toFixed(2)} s off your best.`} ${next ? `${(o.time - next).toFixed(2)} s from ${names[o.medal + 1].toLowerCase()}.` : ''}</p>`;
-  return `<div class="box wide"><h2>${o.season ? `Stage ${o.ended ? 2 : 1}: ${placeText(o.rows.findIndex((r) => r.me) + 1)}` : names[o.medal]}</h2><p>${o.S.name} in the ${CARS[o.car].name}</p>${o.retired ? '<p class="soft">Retired. You are given the slowest time plus one minute.</p>' : ''}<p class="time">${clock(o.time)}</p>${o.penalty ? `<p class="soft">Includes ${o.penalty} s for getting back on the road.</p>` : ''}${body}${o.opened.map((c) => `<p class="news">New car: the ${CARS[c].name} is in your garage.</p>`).join('')}<div class="acts">${o.season ? btn('continue', o.ended ? 'Rally result' : 'To service', 'go') : btn('retry', 'Again', 'go') + (o.medal ? btn('nextstage', 'Next stage') : '')}${btn('replay', 'Watch replay')}${o.season ? '' : btn('stages', 'All stages')}</div></div>`;
+  return `<div class="box wide"><h2>${o.season ? `Stage ${o.ended ? 2 : 1}: ${placeText(o.rows.findIndex((r) => r.me) + 1)}` : names[o.medal]}</h2><p>${o.S.name} in the ${CARS[o.car].name}</p>${o.retired ? '<p class="soft">Retired. You are given the slowest time plus one minute.</p>' : o.capped ? `<p class="soft">You took ${clock(o.capped)}. No stage counts for more than the slowest rival plus one minute.</p>` : ''}<p class="time">${clock(o.time)}</p>${o.penalty ? `<p class="soft">Includes ${o.penalty} s for getting back on the road.</p>` : ''}${body}${o.opened.map((c) => `<p class="news">New car: the ${CARS[c].name} is in your garage.</p>`).join('')}<div class="acts">${o.season ? btn('continue', o.ended ? 'Rally result' : 'To service', 'go') : btn('retry', 'Again', 'go') + (o.medal ? btn('nextstage', 'Next stage') : '')}${btn('replay', 'Watch replay')}${o.season ? '' : btn('stages', 'All stages')}</div></div>`;
 }
 export const placeText = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
 export function seasonStart(s: Save, level: string): string {
-  return `${head('Championship')}<div class="card set"><h3>Five rallies, ten stages</h3><p>Each rally has two stages. Your times are added together, and damage stays with the car until you mend it at service. If the car is finished, retire from the pause menu and carry on with the season. Leaving a stage early starts that stage again.</p><p>You will drive the <b>${CARS[s.data.car].name}</b>. The seven rivals use the same class of car, so any car can win.</p><div class="levels">${Object.entries(
+  return `${head('Championship')}<div class="card set"><h3>Five rallies, ten stages</h3><p>Each rally has two stages. Your times are added together, and damage stays with the car until you mend it at service. If it is too broken to drive, retire from the pause menu and carry on with the next stage.</p><p>The quickest driver over each rally earns 25 points, then 18, 15, 12, 10, 8, 6 and 4. Most points after five rallies wins. Leaving a stage early starts that stage again.</p><p>You will drive the <b>${CARS[s.data.car].name}</b>. The seven rivals use the same class of car, so any car can win.</p><div class="levels">${Object.entries(
     LEVELS,
   )
     .map(([k, l]) =>
@@ -222,9 +223,11 @@ const table = (s: Season) =>
   `<section class="card"><h3>Standings</h3><ol class="table">${standings(s)
     .map(
       (i, n) =>
-        `<li class="${i ? '' : 'me'}"><span>${n + 1}</span><i style="background:${hue(i)}"></i><b>${who(i)}</b><em>${s.points[i]}</em></li>`,
+        `<li class="${i ? '' : 'me'}"><span>${s.history.length ? n + 1 : ''}</span><i style="background:${hue(i)}"></i><b>${who(i)}</b><em>${s.points[i]}</em></li>`,
     )
-    .join('')}</ol><p class="soft">${LEVELS[s.level].name} rivals</p></section>`;
+    .join(
+      '',
+    )}</ol><p class="soft">${LEVELS[s.level].name} rivals. ${s.history.length ? `After ${s.history.length} of ${ROUNDS.length} rallies.` : 'Points come at the end of each rally.'}</p></section>`;
 export function serviceScreen(s: Season, parts: (keyof Wear)[]): string {
   const w = s.wear,
     after = service(w, parts),
@@ -233,13 +236,13 @@ export function serviceScreen(s: Season, parts: (keyof Wear)[]): string {
       parts.reduce((a, k) => a + cost(k, w), 0),
     ),
     names = {
-      engine: ['Engine', 'Less power'],
-      steering: ['Steering', 'The car wanders'],
-      suspension: ['Suspension', 'Softer and less steady'],
+      engine: ['Engine', 'Wear costs power'],
+      steering: ['Steering', 'Wear makes it wander'],
+      suspension: ['Suspension', 'Wear makes it soft'],
       body: ['Bodywork', 'Only looks'],
     } as const,
     all = (Object.keys(names) as (keyof Wear)[]).filter((k) => w[k] > 0.02);
-  return `${head('Service', 'home')}<div class="card set"><h3>${SERVICE} minutes before the next stage</h3><p>${all.length ? 'Pick what to mend, most important first.' : 'The car came back clean. Nothing to mend.'}</p>${all.map((k) => `<div class="opt"><div><b>${names[k][0]}</b><small>${names[k][1]}</small></div><i class="health"><b style="width:${(1 - w[k]) * 100}%"></b><u style="left:${(1 - w[k]) * 100}%;width:${(w[k] - after[k]) * 100}%"></u></i>${btn('mend:' + k, parts.includes(k) ? `Mending (${parts.indexOf(k) + 1})` : `Mend, ${cost(k, w)} min`, parts.includes(k) ? 'on' : '', `aria-pressed="${parts.includes(k)}"`)}</div>`).join('')}<p>${used} of ${SERVICE} minutes used.${parts.length && parts.reduce((a, k) => a + cost(k, w), 0) > SERVICE ? ' The last job will only be part done.' : ''}</p><div class="acts">${btn('serviced', 'On to the next stage', 'go')}</div></div>`;
+  return `${head('Service', 'home')}<div class="card set"><h3>${SERVICE} minutes before the next stage</h3><p>${all.length ? 'Pick what to mend, most important first.' : 'The car came back clean. Nothing to mend.'}</p>${all.map((k) => `<div class="opt"><div><b>${names[k][0]}</b><small>${Math.round((1 - after[k]) * 100)}% good. ${names[k][1]}</small></div><i class="health"><b style="width:${(1 - w[k]) * 100}%"></b><u style="left:${(1 - w[k]) * 100}%;width:${(w[k] - after[k]) * 100}%"></u></i>${btn('mend:' + k, parts.includes(k) ? `Mending (${parts.indexOf(k) + 1})` : used >= SERVICE ? 'No time left' : `Mend, ${cost(k, w)} min`, parts.includes(k) ? 'on' : '', `aria-pressed="${parts.includes(k)}"`)}</div>`).join('')}<p>${used} of ${SERVICE} minutes used.${parts.length && parts.reduce((a, k) => a + cost(k, w), 0) > SERVICE ? ' The last job will only be part done.' : ''}</p><div class="acts">${btn('serviced', 'On to the next stage', 'go')}</div></div>`;
 }
 export function rallyEnd(s: Season): string {
   const h = s.history[s.history.length - 1],

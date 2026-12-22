@@ -62,7 +62,7 @@ The same drive gives exactly the same result from 20 to 240 frames a second, and
 
 Computer drivers use the same wheel and pedals as the player. Four kinds drive every stage in every car: a slow and unsteady one, a middling one, a quick one, and one that can only tap keys. In the last full run all 200 drives finished with help on, none needing to be put back on the road, and all 200 finished with help off, three of them after being put back on the road.
 
-A fresh AI tester then played it from key presses alone. It found that recovering on a steep snowy climb could leave the car spinning in place, that the first minute never named the keys, and that damage built up too fast. All three are fixed.
+A fresh AI tester then played it from key presses alone. It found that recovering on a steep snowy climb could leave the car spinning in place, that the first minute never named the keys, and that damage built up too fast. All three are fixed. A second fresh AI tester started a championship cold. It found that the title screen led away from a running season, that retiring could beat a slow finish, that service took on jobs it had no time for, and that the camera could end up inside a tree. Those are fixed too.
 
 They also found real faults, now fixed: steep downhill corners that threw everyone off, blind crests on Cairn Road that landed in a bend, and cars that could not be caught once they slid.
 

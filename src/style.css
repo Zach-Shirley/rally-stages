@@ -769,6 +769,11 @@ dd {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+.delta small {
+  color: inherit;
+  font-size: 17px;
+  font-weight: 500;
+}
 .delta.good {
   color: #8ff0b0;
 }
@@ -925,7 +930,7 @@ dd {
 .msg {
   position: absolute;
   left: 50%;
-  top: max(16%, 122px);
+  top: max(19%, 146px);
   transform: translate(-50%, 8px);
   background: #1f2f55e6;
   padding: 10px 22px;

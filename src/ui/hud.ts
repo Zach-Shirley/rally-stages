@@ -59,9 +59,10 @@ export class Hud {
     m.className = 'msg on ' + kind;
     this.msgAt = performance.now() + sec * 1000;
   }
-  split(d: number | null, n: number) {
+  split(d: number | null, n: number, from: string) {
     const e = el(this.root, '.delta');
     this.set('.delta', d === null ? `Split ${n}` : delta(d));
+    if (d !== null) e.insertAdjacentHTML('beforeend', ` <small>${from}</small>`);
     e.className = 'delta show ' + (d === null ? '' : d <= 0 ? 'good' : 'bad');
   }
   update(
@@ -104,6 +105,7 @@ export class Hud {
     for (const p of ['engine', 'steering', 'suspension'] as const) {
       const d = c.damage[p],
         s = d > 0.6 ? 'bad' : d > 0.2 ? 'worn' : '';
+      if (s) this.set(`[data-p=${p}]`, `${p[0].toUpperCase()}${p.slice(1)} ${Math.round((1 - d) * 100)}%`);
       if (this.last[p] !== s) {
         this.last[p] = s;
         el(this.root, `[data-p=${p}]`).className = s;

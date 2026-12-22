@@ -80,11 +80,11 @@ export function rivalTimes(s: Season): number[] {
     return base * (1 + r.pace + swing + taste + slip);
   });
 }
-/** What a driver who retires from a stage is given: the slowest rival's time and a minute more. */
+/** The slowest rival's time and a minute more. Retiring gives this, and no finish counts for more, so driving on is never worse. */
 export const retireTime = (s: Season) => Math.max(...rivalTimes(s)) + 60;
 /** Adds a finished stage. Returns true when it ended the rally. */
 export function finishLeg(s: Season, time: number, wear: Wear): boolean {
-  s.times.push([time, ...rivalTimes(s)]);
+  s.times.push([Math.min(time, retireTime(s)), ...rivalTimes(s)]);
   s.wear = { ...wear };
   if (s.leg + 1 < ROUNDS[s.round].stages.length) {
     s.leg++;

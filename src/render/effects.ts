@@ -212,7 +212,7 @@ export class Effects {
       tarmac: c('#c9c8c6'),
       grass: c(id === 'desert' ? '#e0a06a' : id === 'snow' ? '#ffffff' : '#7a6a42'),
     };
-    this.rut = c(P.road[1]).multiplyScalar(id === 'snow' ? 0.8 : 0.62);
+    this.rut = c(P.road[1]).multiplyScalar((id === 'snow' ? 0.8 : 0.62) * (1 - 0.88 * U.uNight.value)); // the marks are not lit, so they darken with the hour
     this.marks = new Marks(T);
     this.group.add(this.marks.mesh, this.soft.mesh, this.hard.mesh);
     if (w.rain || w.snow) this.group.add((this.fall = makeFall(w.snow > 0, Math.max(w.rain, w.snow))));

@@ -295,8 +295,9 @@ export class View {
       }
       this.yaw += wrap(aim - this.yaw) * (1 - Math.exp(-dt * lerp(3.2, 6, smooth(3, 20, v))));
       this.camY += (c.py - this.camY) * (1 - Math.exp(-dt * 11));
-      const s = Math.sin(this.yaw),
-        k = Math.cos(this.yaw);
+      this.aside(c, this.yaw, dist, high, dt);
+      const s = Math.sin(this.yaw + this.swing),
+        k = Math.cos(this.yaw + this.swing);
       this.pos.set(c.px - s * dist, this.camY + high, c.pz + k * dist);
       const g = Math.max(T.height(this.pos.x, this.pos.z), T.height(c.px - s * dist * 0.5, c.pz + k * dist * 0.5) - 0.2) + 0.85;
       this.pos.y = Math.max(this.pos.y, g);
@@ -334,6 +335,28 @@ export class View {
   }
   // --- Photo camera: it looks for a clear view of the car and stays out of the scenery
   private seen = { pitch: 0, dist: 6 };
+  private swing = 0;
+  /** Off the road among trees, the driving camera swings round to the open side instead of sitting in the leaves. */
+  private aside(c: CarState, yaw: number, dist: number, high: number, dt: number) {
+    let to = 0;
+    if (Math.abs(c.lat) > this.T!.track.sample(this.T!.track.half, c.s) + 2) {
+      let least = 1e9;
+      for (const a of [0, 0.4, -0.4, 0.8, -0.8, 1.3, -1.3, 1.9, -1.9]) {
+        let n = Math.abs(a) * 0.3 + Math.abs(a - this.swing) * 0.2;
+        for (const k of [1, 0.8, 0.6, 0.4]) {
+          const x = c.px - Math.sin(yaw + a) * dist * k,
+            z = c.pz + Math.cos(yaw + a) * dist * k,
+            y = Math.max(c.py + high * k, this.T!.height(x, z) + 0.85);
+          if (this.trees!.hit(x, y, z, k === 1 ? 0.35 : 0)) n += k === 1 ? 3 : 1;
+        }
+        if (n < least) {
+          least = n;
+          to = a;
+        }
+      }
+    }
+    this.swing = this.fresh ? to : this.swing + (to - this.swing) * (1 - Math.exp(-dt * 3));
+  }
   private place(c: CarState, y: number, pitch: number, dist: number, o: THREE.Vector3) {
     o.set(
       c.px + Math.sin(y) * Math.cos(pitch) * dist,
