@@ -73,7 +73,7 @@ A separate run plays all ten championship stages in real time with key presses o
 
 A soak test repeats stage loads, restarts, replays, photos and garage visits and measures memory and graphics objects. Nothing kept growing.
 
-With the computer driver driving live at 1920 by 1080 on built-in Intel UHD graphics, Auto graphics averaged about 40 to 60 frames a second across the ten stages while the computer was otherwise quiet. The autumn forests are the slowest. With other programs using the graphics chip, it fell to 20 to 50. Auto draws a smaller picture first, and removes detail only when that is not enough. Single frames can be slower than the average. `node tools/pace.ts` repeats this.
+With the computer driver driving live at 1920 by 1080 on built-in Intel UHD graphics, Auto graphics averaged about 40 to 60 frames a second across the ten stages while the computer was otherwise quiet. The autumn forests are the slowest. With other programs using the graphics chip, it fell to 20 to 50. Auto draws a smaller picture first, and removes detail only when that is not enough. Single frames can be slower than the average. `node tools/pace.ts` repeats this. In the opening forest, the far landscape used to be drawn whole even behind the camera, and distant trees had more triangles than they needed. Fixing both cut the graphics chip's work there from about 19 to 16 milliseconds a frame (`node tools/gpu.ts`), and the start now holds about 40 frames a second at High detail, where it used to run at 38 and drop detail.
 
 None of these testers are people. How the cars feel, and how hard the championship is, still need human opinions.
 

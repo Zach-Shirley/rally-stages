@@ -14,6 +14,8 @@ export class GroundView {
   private T: Terrain;
   private meshes = new Map<Tile, THREE.Mesh>();
   private index: THREE.BufferAttribute[];
+  /** Far tiles joined sixteen at a time, so the graphics chip gets one order instead of sixteen. */
+  private blocks = new Map<string, { tiles: Tile[]; m: THREE.Mesh | null }>();
   mat: THREE.Material;
   /** Past `FINE` metres the close-up patterns have faded out and no shadow reaches, so a shorter shader draws the same picture. */ away: THREE.Material;
   detail = 1;
@@ -115,14 +117,20 @@ export class GroundView {
       rim(TILE, N, 3, 1);
       return new THREE.BufferAttribute(Uint16Array.from(q), 1);
     });
-    this.group.add(this.distant());
+    this.group.add(...this.distant());
+    for (const t of T.tiles.values()) {
+      const key = `${t.ix >> 2},${t.iz >> 2}`,
+        b = this.blocks.get(key);
+      if (b) b.tiles.push(t);
+      else this.blocks.set(key, { tiles: [t], m: null });
+    }
   }
-  /** Everything beyond the road's own tiles, as one coarse sheet. */
+  /** Everything beyond the road's own tiles, as a coarse sheet cut into areas, so only those in view are drawn. */
   private distant() {
     const T = this.T,
       { nx, nz } = T,
       pos = new Float32Array(nx * nz * 3),
-      idx: number[] = [],
+      areas = new Map<number, number[]>(),
       road = new Float32Array(nx * nz * 3).fill(99);
     for (let j = 0; j < nz; j++)
       for (let i = 0; i < nx; i++) pos.set([T.x0 + i * COARSE, T.coarse[j * nx + i], T.z0 + j * COARSE], (j * nx + i) * 3);
@@ -130,18 +138,62 @@ export class GroundView {
       for (let i = 0; i < nx - 1; i++) {
         if (T.tileAt(T.x0 + (i + 0.5) * COARSE, T.z0 + (j + 0.5) * COARSE)) continue;
         const a = j * nx + i;
+        const key = (j >> 5) * 4096 + (i >> 5),
+          idx = areas.get(key) ?? [];
+        areas.set(key, idx);
         idx.push(a, a + nx, a + nx + 1, a, a + nx + 1, a + 1);
       }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('aRoad', new THREE.BufferAttribute(road, 3));
     g.setAttribute('aSurf', new THREE.BufferAttribute(new Float32Array(nx * nz), 1));
-    g.setIndex(new THREE.BufferAttribute(Uint32Array.from(idx), 1));
+    g.setIndex(new THREE.BufferAttribute(Uint32Array.from([...areas.values()].flat()), 1));
     g.computeVertexNormals();
+    return [...areas.values()].map((idx) => {
+      const place = new Map<number, number>();
+      for (const i of idx) if (!place.has(i)) place.set(i, place.size);
+      const o = new THREE.BufferGeometry();
+      for (const [name, all] of Object.entries(g.attributes)) {
+        const n = all.itemSize,
+          a = new Float32Array(place.size * n);
+        for (const [i, k] of place) for (let c = 0; c < n; c++) a[k * n + c] = all.array[i * n + c];
+        o.setAttribute(name, new THREE.BufferAttribute(a, n));
+      }
+      o.setIndex(idx.map((i) => place.get(i)!));
+      o.computeBoundingSphere();
+      const m = new THREE.Mesh(o, this.away);
+      m.matrixAutoUpdate = false;
+      m.renderOrder = 3;
+      return m;
+    });
+  }
+  /** Joins the coarsest version of some finished tiles. */
+  private join(tiles: Tile[]): THREE.Mesh {
+    const from = this.index[2].array,
+      place = new Map<number, number>();
+    for (const i of from) if (!place.has(i)) place.set(i, place.size);
+    const n = place.size,
+      idx = new Uint16Array(from.length * tiles.length),
+      g = new THREE.BufferGeometry();
+    for (const [name, size] of [
+      ['position', 3],
+      ['normal', 3],
+      ['aRoad', 3],
+      ['aSurf', 1],
+    ] as const) {
+      const a = new Float32Array(n * tiles.length * size);
+      tiles.forEach((t, k) => {
+        const b = this.meshes.get(t)!.geometry.attributes[name].array;
+        for (const [i, j] of place) for (let c = 0; c < size; c++) a[(k * n + j) * size + c] = b[i * size + c];
+      });
+      g.setAttribute(name, new THREE.BufferAttribute(a, size));
+    }
+    tiles.forEach((_, k) => from.forEach((i, j) => (idx[k * from.length + j] = place.get(i)! + k * n)));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.computeBoundingSphere();
     const m = new THREE.Mesh(g, this.away);
-    m.frustumCulled = false;
     m.matrixAutoUpdate = false;
-    m.renderOrder = 3;
+    this.group.add(m);
     return m;
   }
   private build(t: Tile): THREE.Mesh {
@@ -209,7 +261,8 @@ export class GroundView {
   }
   /** Builds nearby tiles, a few at a time, and picks each one's level of detail. */
   update(p: THREE.Vector3, all = false) {
-    let made = 0;
+    let made = 0,
+      joined = 0;
     const far = 1400;
     for (const t of this.T.tiles.values()) {
       const d = Math.hypot(t.ix * TILE + 32 - p.x, t.iz * TILE + 32 - p.z);
@@ -233,6 +286,20 @@ export class GroundView {
         m.geometry.setIndex(this.index[l]);
         m.userData.level = l;
       }
+    }
+    for (const b of this.blocks.values()) {
+      let near = 1e9;
+      for (const t of b.tiles) near = Math.min(near, Math.hypot(t.ix * TILE + 32 - p.x, t.iz * TILE + 32 - p.z));
+      const join = b.tiles.length > 1 && near >= Math.max(FINE, 300 * this.detail) && b.tiles.every((t) => this.meshes.has(t));
+      if (join && !b.m) {
+        if (!all && joined++) continue;
+        b.m = this.join(b.tiles);
+      }
+      if (b.m) {
+        b.m.visible = join;
+        b.m.renderOrder = 2 + near * 4e-4;
+      }
+      if (join) for (const t of b.tiles) this.meshes.get(t)!.visible = false;
     }
   }
   dispose() {

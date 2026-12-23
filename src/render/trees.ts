@@ -12,6 +12,7 @@ interface Kind {
   near: THREE.BufferGeometry;
   far: THREE.BufferGeometry;
   tiny?: THREE.BufferGeometry;
+  /** For trees only a few pixels tall: the same outline in very few triangles. */ speck?: THREE.BufferGeometry;
   needle: boolean;
 }
 type Ball = [number, number, number, number, number];
@@ -167,7 +168,19 @@ function leafy(balls: Ball[], trunk: (L: Leafy) => void, cards: number, size: nu
       }
       Y.solid(g, 0, (_x, y) => 0.58 + 0.42 * clamp((y - low) / (high - low), 0, 1));
     });
-  return { near: N.geo(), far: F.geo(), tiny: Y.geo(), needle: false };
+  // One lumpy ball over the whole crown
+  const B = new Leafy(),
+    wide = Math.max(...balls.map((b) => Math.hypot(b[0], b[2]) * 0.8 + b[3])),
+    g = new THREE.IcosahedronGeometry(1, 0),
+    p = g.attributes.position;
+  g.scale(wide * 1.08, (high - low) * 0.56, wide * 1.08);
+  g.translate(0, (low + high) / 2, 0);
+  for (let i = 0; i < p.count; i++) {
+    const v = new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i)).sub(mid).normalize();
+    g.attributes.normal.setXYZ(i, v.x, v.y, v.z);
+  }
+  B.solid(g, 0, (_x, y) => 0.58 + 0.42 * clamp((y - low) / (high - low), 0, 1));
+  return { near: N.geo(), far: F.geo(), tiny: Y.geo(), speck: B.geo(), needle: false };
 }
 /** Tiered evergreen, `lean` narrows it. */
 function fir(height: number, width: number, tiers: number, seed: number, snow = false): Kind {
@@ -234,7 +247,18 @@ function fir(height: number, width: number, tiers: number, seed: number, snow = 
     F.solid(g, 0, (x, _y, z) => 0.5 + 0.45 * Math.min(1, Math.hypot(x, z) / rr) + 0.1 * f);
   }
   void snow;
-  return { near: N.geo(), far: F.geo(), needle: true };
+  const B = new Leafy();
+  for (const [f, tall] of [
+    [0, 0.58],
+    [0.42, 0.56],
+  ]) {
+    const w = width * (1 - f) ** 0.85 * 0.9 + 0.12,
+      g = new THREE.ConeGeometry(w, height * tall, 5, 1, true);
+    g.rotateY(f * 3);
+    g.translate(0, height * (0.1 + f + tall / 2), 0);
+    B.solid(g, 0, (x, _y, z) => 0.5 + 0.45 * Math.min(1, Math.hypot(x, z) / w) + 0.1 * f);
+  }
+  return { near: N.geo(), far: F.geo(), speck: B.geo(), needle: true };
 }
 function cactus(): Kind {
   const L = new Leafy();
@@ -705,7 +729,8 @@ export class TreeView {
     for (const c of this.chunks) {
       const d = Math.hypot(c.x - p.x, c.z - p.z);
       c.m.visible = d < this.far + 180;
-      c.m.geometry = d < this.simple || !c.k.tiny ? c.k.far : c.k.tiny;
+      c.m.geometry =
+        d < this.simple ? c.k.far : d < this.simple * 2 + 60 ? (c.k.tiny ?? c.k.far) : (c.k.speck ?? c.k.tiny ?? c.k.far);
     }
     if (
       Math.hypot(p.x - this.last.x, p.z - this.last.z) < 7 &&
